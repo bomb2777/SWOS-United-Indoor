@@ -44,7 +44,7 @@
 #define MM_MAX_PEER_ADDRS   16
 #define MM_ADDR_TEXT_MAX   24      /* "255.255.255.255:65535" + slack */
 
-#define MM_DEFAULT_PORT    19602   /* third_party/matchmaker/OPENSWOS.md */
+#define MM_DEFAULT_PORT    PROJECT_MM_PORT   /* 19602 (project_identity.h); third_party/matchmaker/OPENSWOS.md */
 /* The public server, OpenSWOS's own since 2026-10-20 (was us.swos.eu, Redhair's;
  * docs/NETPLAY_SETUP.md, docs/INDEX.md). A default, not a lock:
  * the SERVER row and [netplay] matchmaker override it, and SWOS_MM_HOST overrides both --

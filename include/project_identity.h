@@ -50,6 +50,9 @@
 #define PROJECT_TEAM_FORMAT     "swosunited-team"
 /* The public matchmaking server (and recorder, reports, team check): its host. */
 #define PROJECT_MM_HOST         "online.swos.eu"
+/* Its port, UDP and TCP alike (the recorder and the match reports are the same program). A fork
+ * whose server shares its machine with another one gives its own. */
+#define PROJECT_MM_PORT         19602
 
 /* The player's folder: saves, SWOS.ini, SWOS.log, the assets the setup makes (swos_io.c,
  * tools/swosdata SwosData_DefaultAssetsDir) -- Documents/<it> on Windows, the app-data
