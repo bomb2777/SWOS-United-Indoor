@@ -19,6 +19,7 @@
 #include "mod_api.h"
 #include "play_match_menu.h"
 #include "string_utils.h"
+#include "indoor.h"         /* INDOOR: a friendly played five a side in a hall */
 #ifdef SWOS_SDL_BUILD
 #include "uniform.h"        /* a kit chosen for this match (UNIFORM screen) */
 #endif
@@ -529,8 +530,9 @@ void InitInGamePlayer(uint16_t playerIndex, uint16_t playerSlot,
     /* Substituted flag */
     pi->skip = 0;  /* not substituted */
 
-    /* Check if player is injured/unavailable (bench slots 11+) */
-    if (playerSlot >= 11) {
+    /* Check if player is injured/unavailable (bench slots 11+; INDOOR 5+, the bench
+     * there is slots 5-15 -- the FROM cut-off below stays at 11 + maxSubs) */
+    if (playerSlot >= Indoor_FirstBenchSlot()) {
         int16_t mode = (int16_t)_plgD3Param;
         uint16_t injured = IsPlayerInjured((PlayerFile *)playerBase, mode);
         if (injured != 0) {
@@ -1150,6 +1152,9 @@ void InitAndPlayGame(TeamFileEx *team1, TeamFileEx *team2) {
 #endif
     if (!online)
         ModHooks_ClearMatchState();
+    /* OpenSWOS INDOOR: the FRIENDLY screen's switch, for this match only (indoor.h);
+     * before SetupPlayers, whose line-up screen shows five a side indoors. */
+    Indoor_BeginMatch(team1, team2);
 
     /* SetupPlayers: mode=0, maxSubs=_maxSubstitutes, excludeFlags=1, allowSquadChanges=1 */
     SetupPlayers(team1, team2, (int16_t)_maxSubstitutes, 1, 1, 0);
@@ -1213,6 +1218,7 @@ void InitAndPlayGame(TeamFileEx *team1, TeamFileEx *team2) {
     }
 #endif
     { extern void ModMatch_TieRules(void); ModMatch_TieRules(); }   /* a mod's match's (mod_match.c) */
+    Indoor_PinPitch();          /* INDOOR: the floor's pitch type */
 #ifdef SWOS_SDL_BUILD   /* the replay rig (replay_test.c) is the SDL build's */
     {
         /* A recording of a competition's match (replay_test.c): not a friendly, and the
@@ -1233,6 +1239,7 @@ void InitAndPlayGame(TeamFileEx *team1, TeamFileEx *team2) {
         (int16_t)_maxSubstitutes, 0, -1, &team1->team, &team2->team);
 
 done:
+    Indoor_EndMatch();
     _isCareer = 0;
     if (ruled) {
         _gameLength = keepLength;
@@ -1498,6 +1505,16 @@ void InitializeInGameTeamsAndStartGame(int16_t randomizePitch, int16_t minSubs,
 
     /* Stop music if playing */
     if (_menuMusic != 0) {
+#ifdef SWOS_SDL_BUILD
+        /* INDOOR (this fork's): the hall's music fades in the mixer while the stadium shows.
+         * StopMusic's fade waits 130 frames on the PLAY MATCH screen, swapping its two
+         * buffers -- they differ there, and it flickered. */
+        extern int32_t Indoor_MenuMusic(void);
+        extern void StopMusicInBackground(void);
+        if (Indoor_MenuMusic())
+            StopMusicInBackground();
+        else
+#endif
         StopMusic();
     }
 

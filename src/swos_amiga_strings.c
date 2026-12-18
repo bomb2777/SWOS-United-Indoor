@@ -31,6 +31,23 @@ char _aMultiplayer[]  = "MULTIPLAYER";
 char _aCredits[]      = "CREDITS";
 /* OpenSWOS: the PLAY MATCH screen's UNIFORM button (UniformSelected). */
 char _aUniform[]      = "UNIFORM";
+/* OpenSWOS INDOOR: the FRIENDLY screen's INDOOR row and the hall's floors (indoor.c). */
+char _aIndoor[]       = "INDOOR";
+char _aWood[]         = "WOOD";
+char _aLinoleum[]     = "LINOLEUM";
+char _aLinoleumNoHalf[] = "LINOL. NO HALF";     /* the keeper's throw over halfway allowed (fits the lobby's button) */
+char _aStone[]        = "STONE";
+char _aAsphalt[]      = "ASPHALT";          /* INDOOR's floors (2026-12-01): FROZEN */
+char _aTurf[]         = "ART. GRASS";       /* artificial grass: NORMAL */
+char _aHalfwayRule[]  = "HALFWAY LINE RULE";  /* the keeper's throw over halfway (2026-12-01: its own row) */
+char _aBeachSand[]    = "BEACH SAND";
+/* OpenSWOS INDOOR: the five indoor tactics (indoor_tactics_data.c). */
+char _aIndoor221[]    = "2-2-1";
+char _aIndoor212[]    = "2-1-2";
+char _aIndoor122[]    = "1-2-2";
+char _aIndoor311[]    = "3-1-1";
+char _aIndoor131[]    = "1-3-1";
+char _aIndoor113[]    = "1-1-3";
 char _aDataEurocupTmd[] = "data/eurocup.tmd";
 char _aDataEurocwcTmd[] = "data/eurocwc.tmd";
 char _aDataTeamNnn[] = "data/team.nnn";

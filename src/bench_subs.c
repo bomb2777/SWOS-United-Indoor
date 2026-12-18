@@ -34,12 +34,17 @@
 #endif
 #include "dos_sound.h"
 #include "game_types.h"
+#include "indoor.h"     /* INDOOR: parked players are never substituted; the bench x */
 #include "game_state.h"
 #include "goalkeeper.h"
 #include "match_sim.h"
 #include "player_anim.h"
 #include "player_sprites.h"
 #include "display.h"    /* _screen_width — widescreen bench-camera fix (no-op on Amiga) */
+#ifdef SWOS_SDL_BUILD
+#include <stdio.h>
+#include <stdlib.h>     /* getenv: SWOS_INDOOR_TEST_SUB */
+#endif
 
 #ifdef SWOS_DEBUG_AUTOSKIP
 #endif
@@ -361,6 +366,11 @@ void Bench_SecondButton(int32_t player, int32_t pressed)
 }
 #endif
 
+/* INDOOR, the Amiga: how many of the bench's seats drawBenchPlayersAndCoach fills during play
+ * (0 = all). An indoor bench is ten, two benches and coaches some twenty-two bobs a frame,
+ * which the A1200 felt; during play it shows the coach and four (the owner's choice), the
+ * substitutes menu all of them. */
+static uint16_t s_benchSeats;
 static void drawSubstitutesMenu(void);
 static void drawSubstitutesMenuEntry(uint16_t y, uint16_t baseColor, int16_t selectedIndex,
                                      uint8_t *charsTable, TeamGame *teamGame, uint16_t *playerOffsets);
@@ -630,6 +640,23 @@ static void aiCheckInjuredSubs(void)
  *
  * Per-frame substitution controls check. Called from GameLoop.
  * ================================================================ */
+#ifdef SWOS_SDL_BUILD
+/* INDOOR, for a test (SWOS_INDOOR_TEST_SUB=1, as SWOS_INDOOR_TEST_RED): whenever a keeper
+ * holds the ball his side's bench is called and makes a substitution -- the 1st, 2nd or
+ * 3rd player on the bench in turn, so the limit and players coming back are played too --
+ * with the menu's own controls, pressed by this script instead of a player. */
+static int16_t indoor_test_sub(void)
+{
+    static int16_t on = -1;
+    if (on < 0) {
+        const char *v = getenv("SWOS_INDOOR_TEST_SUB");
+        on = (v && v[0] == '1' && v[1] == '\0') ? 1 : 0;
+    }
+    return (int16_t)(_gIndoor && on);
+}
+static int16_t s_testArmed = 1, s_testStep, s_testCount, s_testDowns;
+#endif
+
 void __attribute__((used, externally_visible))
 BenchCheckControls(void)
 {
@@ -703,6 +730,21 @@ BenchCheckControls(void)
 
     aiCheckInjuredSubs();
 
+#ifdef SWOS_SDL_BUILD
+    if (indoor_test_sub()) {
+        if (_gameState != ST_KEEPER_HOLDS_BALL) {
+            s_testArmed = 1;
+        } else if (s_testArmed) {
+            s_testArmed = 0;
+            s_testStep = 0;
+            s_testDowns = (int16_t)(1 + s_testCount++ % 3);
+            if (_lastTeamPlayedBeforeBreak == &_topTeamData)
+                _bench1Called = 1;
+            else
+                _bench2Called = 1;
+        }
+    }
+#endif
     /* check if either player has called the bench */
     if (LongBench_TestCallBench())      /* (test: SWOS_TEST_LONGBENCH, long_bench.c) */
         _bench1Called = 1;
@@ -929,11 +971,12 @@ activate_bench:
         _plComingYTmp = 449;
         _plComingY = _plComingYTmp;
         _benchWriteOnly01 = _benchY + 50;
-        _benchXLimit = 27;
-        _subsMenuX = 100;
-        _formationMenuX = 100;
-        _plLeavingX = 39;
-        _plComingX = 26;
+        /* INDOOR: the bench beside the court (indoor.h INDOOR_BENCH_SHIFT) */
+        _benchXLimit = (uint16_t)INDOOR_OR(27, 27 + INDOOR_BENCH_SHIFT);
+        _subsMenuX = (uint16_t)INDOOR_OR(100, 100 + INDOOR_BENCH_SHIFT);
+        _formationMenuX = (uint16_t)INDOOR_OR(100, 100 + INDOOR_BENCH_SHIFT);
+        _plLeavingX = (uint16_t)INDOOR_OR(39, 39 + INDOOR_BENCH_SHIFT);
+        _plComingX = (uint16_t)INDOOR_OR(26, 26 + INDOOR_BENCH_SHIFT);
         _benchWriteOnly02 = 35;
 
         checkForThrowInAndGoalkeepersBall();
@@ -975,6 +1018,19 @@ menu_active_phase:
             return;
         }
 
+#ifdef SWOS_SDL_BUILD
+        if (indoor_test_sub()) {        /* (the script's presses: down 1-3 times, fire, fire) */
+            int16_t n = s_testStep++, downs = s_testDowns, k = (int16_t)(n / 8);
+            _subsDirection = 0xFFFF;
+            _subsFire = 0;
+            if (n % 8 == 0) {
+                if (k < downs)
+                    _subsDirection = 4;
+                else if (k == downs || k == downs + 1)
+                    _subsFire = 1;
+            }
+        }
+#endif
         d7 = (int16_t)_subsDirection;
         if (d7 < 0)
             goto clear_block;
@@ -1120,15 +1176,17 @@ static void benchMenuHandleControls(void)
         return;
 
     move_down:
-        if (_gameState == ST_KEEPER_HOLDS_BALL)
+        /* (the keeper holding the ball allows tactics only -- INDOOR also substitutions:
+         * futsal substitutes at any time, and its ball is seldom out of play) */
+        if (_gameState == ST_KEEPER_HOLDS_BALL && !_gIndoor)
             return;
         _subsBlockDirections = 1;
-        if (_benchPlayerIndex == LongBench_Last())      /* (5; a long bench's last place) */
+        if (_benchPlayerIndex == (_gIndoor ? (uint16_t)Indoor_BenchSize() : LongBench_Last()))  /* 5; a long bench's last; INDOOR 11 */
             return;
         /* dead code: clr.w benchPlayerIndex; bra exit_rts removed */
         do {
             _benchPlayerIndex++;
-            if (_benchPlayerIndex == LongBench_Last() + 1) goto scan_backward;
+            if (_benchPlayerIndex == (_gIndoor ? (uint16_t)Indoor_BenchSize() : LongBench_Last()) + 1) goto scan_backward;
             if (isThisPlayerOkToSelect() >= 0) return;
         } while (1);
 
@@ -1140,8 +1198,8 @@ static void benchMenuHandleControls(void)
         }
         /* With the ball in a keeper's hands the bench comes but its cursor stays where it is: no
          * change is made then. A world's OPPONENT SQUAD changes nothing, so UP on the coach still
-         * shows it. */
-        if (_gameState == ST_KEEPER_HOLDS_BALL && _trainingGame == 0 &&
+         * shows it. INDOOR: substitutions are made then too. */
+        if (_gameState == ST_KEEPER_HOLDS_BALL && _trainingGame == 0 && !_gIndoor &&
             !(_benchPlayerIndex == 0 && opponentListAllowed()))
             return;
         _subsBlockDirections = 1;
@@ -1228,13 +1286,13 @@ static int16_t isThisPlayerOkToSelect(void)
         d1 = _team2GoalkeeperReplaced;
     }
 
-    if (d0 == LongBench_SubsAllowed())      /* (_maxSubsPerTeam; a long bench's competition: + 1 in extra time) */
+    if (d0 == LongBench_SubsAllowed() && !_gIndoor)      /* (_maxSubsPerTeam; a long bench's competition: + 1 in extra time; INDOOR: no limit) */
         return -1;
     /* dead code block at 10D1DE-10D1FC skipped (unreachable after bra.s) */
 
     /* check player status */
     {
-        uint16_t idx = _benchPlayerIndex + 10;
+        uint16_t idx = Indoor_BenchSlot(_benchPlayerIndex);   /* +10; INDOOR +4 */
         TeamGame *btg = (TeamGame *)_benchTeamGame;
         PlayerInfo *pi = LongBench_Player(btg, idx);
 
@@ -1264,7 +1322,8 @@ static void firePressedInSubsMenu(void)
         return;
 
     {
-        uint16_t offset = _ingameTeamPlayerOffsets[d0 + 11];
+        /* d0 + 11 == benchPlayerIndex + 10; INDOOR the bench starts at slot 5 */
+        uint16_t offset = _ingameTeamPlayerOffsets[Indoor_BenchSlot(_benchPlayerIndex)];
         PlayerInfo *pi = piFromOffset((TeamGame *)_benchTeamGame, offset);
 
         if ((int8_t)pi->position < 0)
@@ -1276,9 +1335,10 @@ static void firePressedInSubsMenu(void)
     _subsState = 1;
     _subsBlockFire = 1;
     _overlayActiveFlag = 1;
-    _plToEnterGameIndex = _benchPlayerIndex + 10;
+    _plToEnterGameIndex = Indoor_BenchSlot(_benchPlayerIndex);
 
-    if (LB_GK_FIRST_PLACE() && _plToEnterGameIndex == 11) {
+    /* (INDOOR: slot 11 is an outfield substitute, not the reserve keeper) */
+    if (!_gIndoor && LB_GK_FIRST_PLACE() && _plToEnterGameIndex == 11) {
         _plToBeSubstitutedPos = 0;
         return;
     }
@@ -1370,7 +1430,7 @@ static void selectPlayerToSubstituteMenuHandler(void)
         _substitutedPlY = (uint16_t)sprPtr->y.s.i;
         _substitutedPlDestX = _plLeavingX;
         _substitutedPlDestY = _plComingYTmp;
-        _plSubstitutedX = 39;
+        _plSubstitutedX = (uint16_t)INDOOR_OR(39, 39 + INDOOR_BENCH_SHIFT);   /* INDOOR: from the dugout */
         _plSubstitutedY = 449;
     }
 }
@@ -1423,6 +1483,15 @@ substitutePlayer(void)
             a0->markedPlayer = (int16_t)(uint16_t)d7;
     }
 
+#ifdef SWOS_SDL_BUILD
+    if (_gIndoor) {
+        const uint16_t numSubs = ((TeamGeneralInfo *)_benchTeam)->teamNumber == 1 ? _team1NumSubs : _team2NumSubs;
+        fprintf(stderr, "[indoor] substitution (team %d, %u so far%s): slot %d on for slot %d\n",
+                (int)((TeamGeneralInfo *)_benchTeam)->teamNumber, (unsigned)numSubs,
+                _gameState == ST_KEEPER_HOLDS_BALL ? ", the keeper holding the ball" : "",
+                (int)d6, (int)d7);
+    }
+#endif
     swapPlayerNameData(d6, d7);
 #ifdef SWOS_SDL_BUILD
     extern int32_t NetplayMatch_Resimulating(void);
@@ -1439,7 +1508,7 @@ substitutePlayer(void)
      * ingameTeamPlayerOffsets[p] + 42 = start of PlayerInfo p in TeamGame;
      * position field is at offset 4 within PlayerInfo. Reached through the place's PlayerInfo:
      * a long bench's places 16.. are beside the team (long_bench.c). */
-    {
+    if (!_gIndoor) {                /* INDOOR: he may come back on, as in futsal */
         uint8_t *p7 = (uint8_t *)piFromOffset(a0, off7);
         p7[4] = 0xFF;  /* PlayerInfo.position = 0xFF */
     }
@@ -1627,6 +1696,7 @@ markPlayersMenuHandler(void)
                     ordTmp = spr1->playerOrdinal;
                     spr1->playerOrdinal = spr2->playerOrdinal;
                     spr2->playerOrdinal = ordTmp;
+                    Indoor_SpritesSwapped(spr1, spr2);   /* INDOOR: a time penalty follows its player */
                 }
 
                 InitializePlayerSpriteFrameIndices();
@@ -1729,7 +1799,7 @@ static void updateSubstitutePlayerIndices(void)
      * lowercase set below is what runs, the externally_visible uppercase set
      * is a parallel copy declared in bench_subs.h and called by nobody. Fix
      * both until they are merged. */
-    if (_subsState != 4) {
+    if (_subsState != 4 && !_gIndoor) {
         if (_plToEnterGameIndex == 11) {
             if (LB_GK_FIRST_PLACE())
                 return;
@@ -1813,13 +1883,29 @@ static void updatePlayerToBeSubstitutedPosition(void)
  * Returns: 0 = select this player (stop scanning), 1 = skip (continue)
  * Asm: d0=0 stops scan (bne loops on d0!=0), d0=1 keeps scanning.
  * ================================================================ */
+/* INDOOR: substitutions while the keeper holds the ball -- but not of him: he does not
+ * walk to the bench with it in his hands, and the substitution would wait for ever. */
+static int16_t holding_keeper(uint16_t pos)
+{
+    return (int16_t)(_gIndoor && _gameState == ST_KEEPER_HOLDS_BALL && pos == 0 &&
+                     (TeamGeneralInfo *)_benchTeam == _lastTeamPlayedBeforeBreak);
+}
+
 static uint16_t isPlayerOkToSubstitute(void)
 {
+    /* INDOOR: a parked player (slots 5-10) is not on the pitch -- skip. Before the
+     * marks menu's case too: swapping a parked player with one on the pitch there
+     * would be a substitution nobody counted. */
+    if (_plToBeSubstitutedPos != 0xFFFF && Indoor_IsParkedSlot(_plToBeSubstitutedPos))
+        return 1;
+
     if (_subsState == 4) {
         if (_plToBeSubstitutedOrd == 0)
             return 1;   /* skip — position 0 in formation mode */
         return 0;       /* select */
     }
+    if (holding_keeper(_plToBeSubstitutedPos))
+        return 1;
 
     {
         TeamGame *btg = (TeamGame *)_benchTeamGame;
@@ -1862,7 +1948,7 @@ formation_right:
         _selectedFormationEntry = 0;
         return;
     }
-    if (_selectedFormationEntry == 0x11)
+    if (_selectedFormationEntry == (uint16_t)(Indoor_TacticsCount() - 1))  /* 0x11; INDOOR 3 */
         return;
     _selectedFormationEntry++;
     return;
@@ -1870,7 +1956,7 @@ formation_right:
 formation_left:
     _subsBlockDirections = 1;
     if ((int16_t)_selectedFormationEntry < 0) {
-        _selectedFormationEntry = 7;
+        _selectedFormationEntry = (Indoor_TacticsCount() > 7) ? 7 : (uint16_t)(Indoor_TacticsCount() - 1);
         return;
     }
     if (_selectedFormationEntry == 0)
@@ -1898,6 +1984,10 @@ static void findInitialPlayerToBeSubstituted(void)
         uint16_t ordinal;
         PlayerInfo *pi = getBenchPlayerPointer((uint16_t)d1, &ordinal);
 
+        if (Indoor_IsParkedSlot(ordinal))       /* INDOOR: not on the pitch */
+            goto next_player;
+        if (holding_keeper(ordinal))            /* INDOOR: nor the keeper with the ball */
+            goto next_player;
         if ((uint8_t)pi->numYellowCards >= 2)
             goto next_player;
 
@@ -1996,7 +2086,7 @@ static PlayerInfo *getBenchPlayerPointer(uint16_t index, uint16_t *outOrdinal)
     if ((uint16_t)a0->teamNumber != 1)
         tactics = _pl2Tactics;
 
-    formOrder = (uint8_t *)_positionsTable[tactics];
+    formOrder = (uint8_t *)Indoor_ListOrder((uint8_t *)_positionsTable[tactics]);
     d0 = formOrder[index];
     d0--;  /* convert 1-based to 0-based */
 
@@ -2012,11 +2102,12 @@ static PlayerInfo *getBenchPlayerPointer(uint16_t index, uint16_t *outOrdinal)
  * Main drawing entry for bench/substitutes menu.
  * Called from GameLoop each frame when bench is active.
  * ================================================================ */
-#ifdef SWOS_SDL_BUILD
+/* (Both targets since INDOOR: the Amiga draws the bench during play indoors, where it
+ * is in view -- below.) */
 /* benchXLimit's match value, set by the activation block (SWOS2.s:18776
  * `move.w #27,(benchXLimit)`). Named here because the play-time draw runs
  * before the subs menu has ever set the global. */
-#define BENCH_X_LIMIT_PLAY 27
+#define BENCH_X_LIMIT_PLAY INDOOR_OR(27, 27 + INDOOR_BENCH_SHIFT)    /* INDOOR: beside the court */
 
 /* The bench geometry is normally established when the subs menu OPENS (see the
  * activation block: benchY/opponentBenchY from 389/485, benchXLimit 27, and the
@@ -2079,12 +2170,13 @@ static void draw_bench_occupants_only(void)
     _benchTeam = savedTeam;      _benchTeamGame = savedTeamGame;
     _initialSubsState = savedInitial;
 }
-#endif
 
 void __attribute__((used, externally_visible))
 DrawBenchAndSubsMenu(void)
 {
     uint16_t d0, d1, d2;
+
+    Indoor_DrawPenaltyCards();      /* INDOOR: a small red card over a player sitting out */
 
     if (_inSubstitutesMenu != 0)
         goto draw_bench;
@@ -2114,7 +2206,20 @@ DrawBenchAndSubsMenu(void)
          * Occupants ONLY. The select arrow, drawSubstitutesMenu() and the rest
          * of draw_bench are menu UI and must not appear mid-match. */
         if (bench_occupants_visible()) {
+            s_benchSeats = _gIndoor ? 4 : 0;    /* INDOOR: the coach and four, as the Amiga */
             draw_bench_occupants_only();
+            s_benchSeats = 0;
+        }
+#else
+        /* INDOOR: on the Amiga too -- the bench is beside the court, in view during play.
+         * Each with its coach and four (s_benchSeats): two full benches are some twenty
+         * more bobs a frame. From the moment a dugout's edge is on screen, as the PC
+         * (bench_occupants_visible; until 2026-11-04 only once the dugouts were fully in
+         * view, so the figures popped in later than on the PC). */
+        if (_gIndoor && (int16_t)(BENCH_X_LIMIT_PLAY + 8) > Render_CameraX()) {
+            s_benchSeats = 4;
+            draw_bench_occupants_only();
+            s_benchSeats = 0;
         }
 #endif
         return;
@@ -2379,7 +2484,7 @@ skip_coach:
      * shown (bench_window_first; 1 otherwise) */
     uint16_t first = _inSubstitutesMenu && teamGame == (TeamGame *)_benchTeamGame && (int16_t)_subsState >= 0
                      ? bench_window_first() : 1;
-    int16_t place = (int16_t)(10 + first);
+    int16_t place = (int16_t)(Indoor_FirstBenchSlot() - 1 + first);   /* INDOOR: from player 5, 11 on the bench */
 
     if (_trainingGame != 0 && _drawTrainingTopHalfOfTheBench != 0) {
         d2 -= 0x38;
@@ -2390,9 +2495,9 @@ skip_coach:
      *  front of the dugout, a column towards the pitch, place 6 level with the coach; the window of
      *  five only without it) */
     const uint16_t frontRow = (uint16_t)LongBench_FrontRow();
-    const uint16_t last = frontRow ? (uint16_t)(first + LongBench_Last() - 1) : (uint16_t)(first + 4);
+    const uint16_t last = frontRow ? (uint16_t)(first + LongBench_Last() - 1) : (uint16_t)(first + Indoor_BenchSize() - 1);   /* 5; INDOOR 11 */
     const uint16_t backY = d2;
-    for (d7 = first; d7 <= last; d7++) {
+    for (d7 = first; d7 <= last && (s_benchSeats == 0 || d7 <= s_benchSeats); d7++) {   /* INDOOR, the Amiga: s_benchSeats */
         pi = LongBench_Player(teamGame, (uint16_t)place);
         /* check if player is valid to draw */
         if (pi->skip != 0)
@@ -2406,9 +2511,7 @@ skip_coach:
             goto draw_normal;
 
         if (_substituteInProgress != 0) {
-            d3 = _plToEnterGameIndex;
-            d3 -= 10;
-            if (d3 == d7)
+            if (_plToEnterGameIndex == Indoor_BenchSlot(d7))   /* d3 - 10 == d7 */
                 goto draw_selected;
             goto draw_normal;
         }
@@ -2580,6 +2683,8 @@ skip_formation_entry:
         uint16_t save_d7 = d7;
 
         getBenchPlayerPointer(d7, &ordinal);
+        if (Indoor_IsParkedSlot(ordinal))   /* INDOOR: only the five on the pitch */
+            continue;
         d7 = ordinal;
 
         d4 = _subsMenuBackgroundColor;
@@ -2850,8 +2955,8 @@ static void drawFormationMenu(void)
 
     d2 += 37;
 
-    /* draw each formation entry */
-    for (d7 = 0; d7 < 18; d7++) {
+    /* draw each formation entry (18; INDOOR the four indoor tactics) */
+    for (d7 = 0; d7 < (uint16_t)Indoor_TacticsCount(); d7++) {
         uint16_t color = _subsMenuBackgroundColor;
         if (d7 == _selectedFormationEntry)
             color = _subsMenuHighlightColor;
@@ -3191,6 +3296,10 @@ uint16_t IsPlayerOkToSubstitute(void)
         return 0;
     }
 
+    /* INDOOR: a parked player (slots 5-10) is not on the pitch -- skip */
+    if (Indoor_IsParkedSlot(_plToBeSubstitutedPos))
+        return 1;
+
     /* Check candidate player's status */
     uint16_t offset = _ingameTeamPlayerOffsets[_plToBeSubstitutedPos];
     PlayerInfo *pi = piFromOffset((TeamGame *)_benchTeamGame, offset);
@@ -3229,7 +3338,8 @@ void FindInitialPlayerToBeSubstituted(void)
     int16_t groupMatch = -1;       /* d4 */
 
     for (uint16_t i = 0; i < 11; i++) {
-        GetBenchPlayerPointer(i);
+        if (Indoor_IsParkedSlot(GetBenchPlayerPointer(i)))     /* INDOOR: not on the pitch */
+            continue;
         PlayerInfo *pi = (PlayerInfo *)(_benchPlayerResultA0 + TEAMGAME_PLAYERS_OFFSET);
 
         /* Skip red-carded players */
@@ -3886,6 +3996,7 @@ void MarkPlayersMenuHandler(void)
     int16_t tmpOrd = sprite1->playerOrdinal;
     sprite1->playerOrdinal = sprite2->playerOrdinal;
     sprite2->playerOrdinal = tmpOrd;
+    Indoor_SpritesSwapped(sprite1, sprite2);    /* INDOOR: a time penalty follows its player */
 
     InitializePlayerSpriteFrameIndices();
     ApplyTeamTactics((TeamGame *)_benchTeamGame);
