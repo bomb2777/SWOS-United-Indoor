@@ -39,6 +39,7 @@
 #include "input_text.h"
 #include "p2p_link.h"         /* the peer connection the handoff makes */
 #include "netplay_lobby.h"    /* where the two players set the match up */
+#include "indoor.h"           /* INDOOR online: the PITCH TYPE row's floor */
 #include "netplay_match.h"    /* the live GGPO session */
 #include "netplay_setup.h"    /* the cup rules a match takes at kick-off */
 #include "game_types.h"       /* TeamFileEx, for the match the handoff starts */
@@ -1796,7 +1797,8 @@ static void lobby_frame_hook(void)
  * after a match -- SWOS_LOBBY_START=1 has the host press START the moment it can, and
  * SWOS_LOBBY_MATCHES=N has both leave the game after N matches, the host once the lobby
  * is back up and the joiner when the host has gone. SWOS_LOBBY_SWITCHES=<hex> sets the
- * host's switches (NETPLAY_SW_*, netplay_match.h). */
+ * host's switches (NETPLAY_SW_*, netplay_match.h). SWOS_LOBBY_INDOOR=1
+ * has the host choose LINOLEUM on PITCH TYPE, as the row's button does (=2 LINOLEUM NO HALF). */
 static int32_t s_lobbyAgain;        /* run_live_match: show the lobby again, for a rematch */
 static int32_t s_lobbyMatches;      /* matches played from this lobby */
 static int32_t s_testReady;         /* SWOS_LOBBY_READY: say ready once the lobby is open */
@@ -1806,6 +1808,8 @@ static void lineup_test_swap(void);    /* SWOS_LOBBY_LINEUP_SWAP, beside the TAC
 static void lineup_test_kit(void);     /* SWOS_LOBBY_KIT, as the UNIFORM screen would choose */
 static void lineup_screen(int32_t uniformFirst);   /* the team screen, from TEAMS and TACTICS */
 static void custom_tactics_warning(void);   /* after the team screen, a ranked match (SWOS 2020) */
+
+static void next_pitch(LobbyRules *r);   /* (the PITCH TYPE row; SWOS_LOBBY_INDOOR) */
 
 static void lobby_test_knobs(void)
 {
@@ -1832,6 +1836,29 @@ static void lobby_test_knobs(void)
         LobbyRules r = *NetplayLobby_Rules();
         r.mode = (uint16_t)(!strcmp(mode, "ranked") ? LOBBY_MODE_RANKED :
                             !strcmp(mode, "league") ? LOBBY_MODE_LEAGUE : LOBBY_MODE_FRIENDLY);
+        NetplayLobby_SetRules(&r);
+    }
+
+    if (getenv("SWOS_LOBBY_INDOOR") && atoi(getenv("SWOS_LOBBY_INDOOR")) == 0 && NetplayLobby_IsHost()) {
+        LobbyRules r = *NetplayLobby_Rules();      /* INDOOR: =0: outdoors, the lobby's own start */
+        r.pitchType = 0xFFFF;
+        r.minSubs = 2;
+        r.maxSubs = 5;
+        NetplayLobby_SetRules(&r);
+    }
+    if (getenv("SWOS_LOBBY_FLOOR") && NetplayLobby_IsHost()) {    /* INDOOR: a floor: 1, 4, 5 */
+        LobbyRules r = *NetplayLobby_Rules();
+        r.pitchType = (uint16_t)(LOBBY_PITCH_INDOOR + atoi(getenv("SWOS_LOBBY_FLOOR")));
+        r.minSubs = 5;
+        r.maxSubs = 5;
+        NetplayLobby_SetRules(&r);
+    }
+    if (getenv("SWOS_LOBBY_INDOOR") && atoi(getenv("SWOS_LOBBY_INDOOR")) >= 1 && NetplayLobby_IsHost()) {
+        LobbyRules r = *NetplayLobby_Rules();
+        r.pitchType = 0xFFFF;
+        next_pitch(&r);                             /* RANDOM -> LINOLEUM, 5 FROM 5 */
+        if (atoi(getenv("SWOS_LOBBY_INDOOR")) == 2)
+            r.pitchType |= LOBBY_PITCH_NO_HALF;     /* HALFWAY LINE RULE OFF */
         NetplayLobby_SetRules(&r);
     }
 
@@ -1862,6 +1889,21 @@ static void lobby_test_knobs(void)
                     KitArt_FromTeam(&rec[i].team, 1, &k[1]);
                     (void)kits_warning(k);
                 }
+                /* INDOOR: SWOS_LOBBY_INDOOR_USER=1 picks this player's indoor USER A, made
+                 * different from the other side's first (every player one cell to the right),
+                 * so a USER tactic that did not travel would part the games. */
+                if (getenv("SWOS_LOBBY_INDOOR_USER") && NetplayLobby_IndoorFloor() != INDOOR_OFF) {
+                    TeamTactics *t = Indoor_UserTactic(INDOOR_TACTICS);
+                    for (int32_t pl = 0; pl < 5; pl++)
+                        for (int32_t k = 0; k < 35; k++) {
+                            uint8_t *b = &((uint8_t *)t->positions)[pl * 35 + k];
+                            if ((*b >> 4) < 14)
+                                *b = (uint8_t)(*b + 0x10);
+                        }
+                    NetplayLobby_IndoorLineUp();        /* (arranged first, as the TACTICS screen's pick comes after) */
+                    NetplayLobby_SetTactic(INDOOR_TACTICS);
+                    fprintf(stderr, "[lobby-test] indoor USER A, changed, picked\n");
+                }
                 break;
             }
         }
@@ -1879,6 +1921,13 @@ static void lobby_test_draw(LobbyState st)
         NetplayLobby_SetReady(1);
         if (NetplayLobby_Player(NetplayLobby_LocalPlayer())->ready)
             s_testReady = 0;
+    }
+    /* INDOOR: each game makes its side's indoor line-up when it first sees the floor, and
+     * the other player's ready drops at that change (as at any): ready again, as they would. */
+    if (getenv("SWOS_LOBBY_READY") && st == LOBBY_OPEN && NetplayLobby_IndoorFloor() != INDOOR_OFF) {
+        const LobbyPlayer *me = NetplayLobby_Player(NetplayLobby_LocalPlayer());
+        if (me && me->hasTeam && !me->ready)
+            NetplayLobby_SetReady(1);
     }
     static uint32_t openSince;
     static int32_t openAfter = -1;      /* the matches played when openSince was taken */
@@ -1926,6 +1975,14 @@ void OnlineMenus_EnterLobby(int32_t player, const char *name)
         r.mode = (uint16_t)s_openMode;
         NetplayLobby_SetRules(&r);
     }
+#if PROJECT_INDOOR_DEFAULT
+    if (player == 1) {      /* the host's lobby starts in the hall: LINOLEUM, 5 FROM 5 */
+        LobbyRules r = *NetplayLobby_Rules();
+        r.pitchType = 0xFFFF;
+        next_pitch(&r);
+        NetplayLobby_SetRules(&r);
+    }
+#endif
     s_peerTold = 0;
     s_lastTeamTried = 0;
     Account_LobbyOpened(player == 1);
@@ -1979,7 +2036,12 @@ static const char *tactic_name(const LobbyPlayer *p, char *buf, uint32_t cap)
 
     if (!p->hasTeam)
         return "-";
-    if (p->tactic < TACTIC_USER_A)
+    if (NetplayLobby_IndoorFloor() != INDOOR_OFF && Indoor_IsUserTactic(p->tactic) &&
+        p != NetplayLobby_Player(NetplayLobby_LocalPlayer()))
+        name = (const char *)p->userTactic.name;                   /* INDOOR: their USER, as sent */
+    else if (NetplayLobby_IndoorFloor() != INDOOR_OFF)     /* INDOOR: the eleven (indoor_line_up) */
+        name = Indoor_TacticName((int16_t)p->tactic);
+    else if (p->tactic < TACTIC_USER_A)
         name = (const char *)_tacticsStringTable[p->tactic];
     else if (p == NetplayLobby_Player(NetplayLobby_LocalPlayer()))
         name = (const char *)slots[p->tactic - TACTIC_USER_A];     /* our own slot, as it is */
@@ -1994,6 +2056,9 @@ static const char *pitch_name(uint16_t pitch)
     extern const char _aRandom[], _aFrozen[], _aMuddy[], _aWet[], _aSoft[];
     extern const char _aNormal[], _aDry[], _aHard[];
     static const char *const names[7] = { _aFrozen, _aMuddy, _aWet, _aSoft, _aNormal, _aDry, _aHard };
+    if (pitch >= LOBBY_PITCH_INDOOR && pitch != 0xFFFF)  /* INDOOR: the hall's floor */
+        return Indoor_FloorName((int16_t)((pitch & ~LOBBY_PITCH_NO_HALF) - LOBBY_PITCH_INDOOR));
+                                            /* (the halfway rule: its own row, SWITCHES) */
     return pitch < 7 ? names[pitch] : _aRandom;
 }
 
@@ -2140,6 +2205,37 @@ static void lobby_layout(void)
     int32_t tactics = MpGameSetupMenu_tactics_00 + row;
     int32_t go = MpGameSetupMenu_go_00 + row;
 
+    /* INDOOR: in the hall HALFWAY LINE RULE comes under PITCH TYPE, SUBSTITUTES a row down, and
+     * KICK-OFF goes (a kick-off there may go any way, match_setup.c) -- outdoors the screen is as it
+     * was. Placed each draw, counted down from PITCH TYPE, which never moves. */
+    const LobbyRules *lr = NetplayLobby_Rules();
+    const int32_t hall = lr && lr->pitchType != 0xFFFF && lr->pitchType >= LOBBY_PITCH_INDOOR;
+    const int32_t under = hall ? MpGameSetupMenu_switchHalfway : MpGameSetupMenu_minSubs1;    /* PITCH TYPE's DOWN */
+    {
+        static const int32_t subsRow[] = { MpGameSetupMenu_subs1Label, MpGameSetupMenu_minSubs1,
+                                           MpGameSetupMenu_subs1LabelFrom, MpGameSetupMenu_maxSubs1 };
+        const MenuEntry *pitchLabel = entry_at(MpGameSetupMenu_pitchType1Label);
+        const MenuEntry *pitch = entry_at(MpGameSetupMenu_pitchType1);
+        const uint16_t step = (uint16_t)(pitchLabel->y - entry_at(MpGameSetupMenu_gameLength1Label)->y);
+        for (i = 0; i < (int32_t)(sizeof subsRow / sizeof subsRow[0]); i++)
+            entry_at(subsRow[i])->y = (uint16_t)(pitchLabel->y + (hall ? 2 : 1) * step);
+        set_visible(MpGameSetupMenu_kickOffBack1Label, !hall);
+        set_visible(MpGameSetupMenu_kickOffBack1, !hall);
+        set_visible(MpGameSetupMenu_switchHalfwayLabel, hall);
+        set_visible(MpGameSetupMenu_switchHalfway, hall);
+        if (hall) {     /* the row shared 3 : 1 (the owner), so the label has its full words */
+            MenuEntry *label = entry_at(MpGameSetupMenu_switchHalfwayLabel), *rule = entry_at(MpGameSetupMenu_switchHalfway);
+            const int16_t width = (int16_t)(pitch->x + pitch->dwWidth - pitchLabel->x);
+            const int16_t gap = (int16_t)(pitch->x - pitchLabel->x - pitchLabel->dwWidth);
+            const int16_t labelW = (int16_t)(width * 3 / 4);
+            label->x = pitchLabel->x;
+            label->dwWidth = (uint16_t)labelW;
+            label->bgColor = pitchLabel->bgColor;
+            rule->x = (uint16_t)(pitchLabel->x + labelW + gap);
+            rule->dwWidth = (uint16_t)(width - labelW - gap);
+            label->y = rule->y = (uint16_t)(pitchLabel->y + step);
+        }
+    }
     lobby_nav(teams,   -1,      tactics, -1, MpGameSetupMenu_legOpt1);
     lobby_nav(tactics, teams,   go,      -1, MpGameSetupMenu_etPen1);
     lobby_nav(go,      tactics, -1,      -1, MpGameSetupMenu_etPen1);
@@ -2155,20 +2251,25 @@ static void lobby_layout(void)
     lobby_nav(MpGameSetupMenu_legOpt1, -1, MpGameSetupMenu_etPen1, teams, MpGameSetupMenu_gameLength1);
     lobby_nav(MpGameSetupMenu_etPen1, MpGameSetupMenu_legOpt1, -1, tactics, MpGameSetupMenu_gameLength1);
     lobby_nav(MpGameSetupMenu_gameLength1, -1, -1, MpGameSetupMenu_etPen1, MpGameSetupMenu_pitchType1);
-    lobby_nav(MpGameSetupMenu_pitchType1,  -1, -1, MpGameSetupMenu_gameLength1, MpGameSetupMenu_minSubs1);
-    lobby_nav(MpGameSetupMenu_minSubs1, -1, MpGameSetupMenu_maxSubs1,
-              MpGameSetupMenu_pitchType1, MpGameSetupMenu_kickOffBack1);
-    lobby_nav(MpGameSetupMenu_maxSubs1, MpGameSetupMenu_minSubs1, -1,
-              MpGameSetupMenu_pitchType1, MpGameSetupMenu_kickOffBack1);
+    lobby_nav(MpGameSetupMenu_pitchType1,  -1, -1, MpGameSetupMenu_gameLength1, under);
+    lobby_nav(MpGameSetupMenu_switchHalfway, -1, -1, MpGameSetupMenu_pitchType1, MpGameSetupMenu_minSubs1);
+    /* (above SUBSTITUTES the hall's rule or PITCH TYPE; below it KICK-OFF outdoors, else FRAME DELAY) */
+    {
+        const int32_t above = hall ? MpGameSetupMenu_switchHalfway : MpGameSetupMenu_pitchType1;
+        lobby_nav(MpGameSetupMenu_minSubs1, -1, MpGameSetupMenu_maxSubs1, above,
+                  hall ? MpGameSetupMenu_ggpoFrameDelayDec : MpGameSetupMenu_kickOffBack1);
+        lobby_nav(MpGameSetupMenu_maxSubs1, MpGameSetupMenu_minSubs1, -1, above,
+                  hall ? MpGameSetupMenu_ggpoFrameDelayInc : MpGameSetupMenu_kickOffBack1);
+    }
     /* KICK-OFF (its label, then the button), between SUBSTITUTES and FRAME DELAY */
     lobby_nav(MpGameSetupMenu_kickOffBack1, -1, -1, MpGameSetupMenu_minSubs1, MpGameSetupMenu_ggpoFrameDelay_);
     /* FRAME DELAY: each player's own - and + (the value between puts it back to AUTO). */
     lobby_nav(MpGameSetupMenu_ggpoFrameDelayDec, -1, MpGameSetupMenu_ggpoFrameDelay_,
-              MpGameSetupMenu_kickOffBack1, MpGameSetupMenu_cancel);
-    lobby_nav(MpGameSetupMenu_ggpoFrameDelay_, MpGameSetupMenu_ggpoFrameDelayDec,
-              MpGameSetupMenu_ggpoFrameDelayInc, MpGameSetupMenu_kickOffBack1, MpGameSetupMenu_start);
+              hall ? MpGameSetupMenu_minSubs1 : MpGameSetupMenu_kickOffBack1, MpGameSetupMenu_cancel);
+    lobby_nav(MpGameSetupMenu_ggpoFrameDelay_, MpGameSetupMenu_ggpoFrameDelayDec, MpGameSetupMenu_ggpoFrameDelayInc,
+              hall ? MpGameSetupMenu_minSubs1 : MpGameSetupMenu_kickOffBack1, MpGameSetupMenu_start);
     lobby_nav(MpGameSetupMenu_ggpoFrameDelayInc, MpGameSetupMenu_ggpoFrameDelay_, -1,
-              MpGameSetupMenu_kickOffBack1, MpGameSetupMenu_start);
+              hall ? MpGameSetupMenu_maxSubs1 : MpGameSetupMenu_kickOffBack1, MpGameSetupMenu_start);
     lobby_nav(MpGameSetupMenu_cancel, -1, MpGameSetupMenu_start, MpGameSetupMenu_ggpoFrameDelayDec, -1);
     lobby_nav(MpGameSetupMenu_start, MpGameSetupMenu_cancel, -1, MpGameSetupMenu_ggpoFrameDelayInc, -1);
 
@@ -2183,6 +2284,7 @@ static void lobby_layout(void)
     entry_at(MpGameSetupMenu_legOpt1)->leftEntry = -1;
     entry_at(MpGameSetupMenu_gameLength1)->leftEntry = (int8_t)MpGameSetupMenu_scrollUp;
     entry_at(MpGameSetupMenu_pitchType1)->leftEntry = (int8_t)MpGameSetupMenu_scrollUp;
+    entry_at(MpGameSetupMenu_switchHalfway)->leftEntry = (int8_t)MpGameSetupMenu_scrollUp;   /* INDOOR: */
     entry_at(MpGameSetupMenu_minSubs1)->leftEntry = (int8_t)MpGameSetupMenu_scrollDown;
     entry_at(MpGameSetupMenu_kickOffBack1)->leftEntry = (int8_t)MpGameSetupMenu_scrollDown;
     entry_at(MpGameSetupMenu_cancel)->leftEntry = (int8_t)MpGameSetupMenu_inputChatMsg;
@@ -2699,6 +2801,12 @@ static void mpGameSetupMenu_OnDraw(void)
                   lobby_colour(MpGameSetupMenu_ggpoFrameDelayInc, open && players[me - 1]->extraDelay < LOBBY_EXTRA_DELAY_MAX));
     }
 
+    if (rules->pitchType != 0xFFFF && rules->pitchType >= LOBBY_PITCH_INDOOR)
+        /* INDOOR: HALFWAY LINE RULE (lobby_layout shows its row in the hall) -- the NO HALF bit of
+         * PITCH TYPE (LOBBY_PITCH_NO_HALF), so the rules' wire format is as it was; the host's */
+        set_entry(MpGameSetupMenu_switchHalfway, (rules->pitchType & LOBBY_PITCH_NO_HALF) ? "OFF" : "ON",
+                  host && open, lobby_colour(MpGameSetupMenu_switchHalfway, host && open));
+
     if (host) {
         int32_t can = lobby_can_start();
         set_entry(MpGameSetupMenu_start, "START", can,
@@ -2976,7 +3084,7 @@ static void lineup_end(void)
     _selTeamNumber = s_lineup.selNo; _gameType = s_lineup.gameType;
     _isCareer = s_lineup.isCareer; _trainingGame = s_lineup.training;
     _twoPlayers = s_lineup.twoPlayers;
-    NetplayLobby_SetTeam(&arranged);
+    NetplayLobby_SetArrangedTeam(&arranged);
     NetplayLobby_SetKitChosen(chosen);      /* (how both games dress the match: game_init.c) */
 }
 
@@ -3013,8 +3121,10 @@ static void lineup_screen(int32_t uniformFirst)
 
     NetplayLobby_SetReady(0);
     NetplayLobby_SetActivity(LOBBY_ACTIVITY_ARRANGING_TEAM);
+    NetplayLobby_IndoorLineUp();        /* INDOOR: a team just picked, in its indoor line-up */
     NetplayLobby_Poll();
     lineup_begin();
+    Indoor_LobbyScreenBegin(NetplayLobby_IndoorFloor());   /* the host's floor: the indoor screen */
     _exitGameFlag = 0;
     g_playMatchStartLabel = confirm;
     g_playMatchStartRefused = NetplayLobby_LegBlocked;     /* (a second leg: no CONFIRM while the
@@ -3042,6 +3152,7 @@ static void lineup_screen(int32_t uniformFirst)
     g_playMatchStartRefused = NULL;
     g_playMatchNoOpponent = NULL;
     lineup_end();
+    Indoor_LobbyScreenEnd();
     NetplayLobby_SetActivity(LOBBY_ACTIVITY_NONE);
     if (confirmed)
         become_ready();
@@ -3072,7 +3183,8 @@ static void custom_tactics_warning(void)
     const LobbyPlayer *other = NetplayLobby_Player(3 - NetplayLobby_LocalPlayer());
     const int32_t test = getenv("SWOS_LOBBY_TACTICS_WARNING") != NULL;   /* (a test: shown always) */
     if (!test && (NetplayLobby_Rules()->mode != LOBBY_MODE_RANKED || _gGameplayStyle == GAMEPLAY_DOS ||
-                  !other || !other->hasTeam || other->tactic < TACTIC_USER_A))
+                  !other || !other->hasTeam || (NetplayLobby_IndoorFloor() != INDOOR_OFF ? !Indoor_IsUserTactic(other->tactic)
+                                                                                      : other->tactic < TACTIC_USER_A)))
         return;
     fprintf(stderr, "[lobby] the other player plays a custom tactic: the ranked match's warning\n");
     if (test && getenv("SWOS_LOBBY_TACTICS_WARNING")[0] == '1')
@@ -3175,6 +3287,7 @@ static void lineup_test_swap(void)
     int a, b;
     if (!v || sscanf(v, "%d:%d", &a, &b) != 2 || !NetplayLobby_Player(NetplayLobby_LocalPlayer())->hasTeam)
         return;
+    NetplayLobby_IndoorLineUp();        /* (as the team screen: from the indoor line-up) */
     lineup_begin();
     PlayMatchMenuSwapPlayers(&_selectedTeams[0], (int16_t)a, (int16_t)b);
     lineup_end();
@@ -3230,10 +3343,30 @@ static void change_rules(void (*edit)(LobbyRules *r))
 
 static void next_length(LobbyRules *r) { r->gameLength = (uint16_t)((r->gameLength + 1) % 4); }
 
-/* RANDOM, FROZEN .. HARD, RANDOM: the friendly menu's order (FriendlyPitchTypeProc). */
+/* RANDOM, FROZEN .. HARD, RANDOM: the friendly menu's order (FriendlyPitchTypeProc); then
+ * the hall's floors -- LINOLEUM, ASPHALT, ARTIFICIAL GRASS (Indoor_NextFriendlyFloor's
+ * order; the halfway rule is its own row, SWITCHES' HALFWAY LINE RULE) -- the first setting
+ * SUBSTITUTES to 5 FROM 5 as the FRIENDLY screen's INDOOR row does, and leaving them the
+ * lobby's 2 FROM 5. */
 static void next_pitch(LobbyRules *r)
 {
-    r->pitchType = r->pitchType == 0xFFFF ? 0 : r->pitchType >= 6 ? 0xFFFF : (uint16_t)(r->pitchType + 1);
+    if (r->pitchType == 0xFFFF) {
+        r->pitchType = LOBBY_PITCH_INDOOR + INDOOR_LINOLEUM;
+        r->minSubs = 5;
+        r->maxSubs = 5;
+    } else if (r->pitchType >= LOBBY_PITCH_INDOOR) {
+        const int16_t next = Indoor_NextFriendlyFloor((int16_t)((r->pitchType & ~LOBBY_PITCH_NO_HALF) - LOBBY_PITCH_INDOOR));
+        if (next != INDOOR_OFF) {
+            /* the next floor; HALFWAY LINE RULE (its own row) as it was */
+            r->pitchType = (uint16_t)(LOBBY_PITCH_INDOOR + next + (r->pitchType & LOBBY_PITCH_NO_HALF));
+        } else {
+            r->pitchType = 0;
+            r->minSubs = 2;
+            r->maxSubs = 5;
+        }
+    } else {
+        r->pitchType = r->pitchType >= 6 ? 0xFFFF : (uint16_t)(r->pitchType + 1);
+    }
 }
 
 /* The friendly menu's substitutes rules (MinSubstitutes / MaxSubstitutes, menus.c). */
@@ -3276,9 +3409,27 @@ static void selectEtPen1(void)      { change_rules(next_tie_break); }
 static void toggle_kickoff_back(LobbyRules *r) { r->switches ^= NETPLAY_SW_KICKOFF_BACK; }
 static void selectKickOffBack1(void) { change_rules(toggle_kickoff_back); }
 static void selectGameLength1(void) { change_rules(next_length); }
-static void selectPitchType1(void)  { change_rules(next_pitch); }
+/* (a match that may be played only in the hall, or only outdoors, steps over the rest: Account_HallRule) */
+static void next_pitch_allowed(LobbyRules *r)
+{
+    const int32_t rule = Account_HallRule();
+    for (int32_t i = 0; i < 16; i++) {
+        next_pitch(r);
+        if (rule < 0 || rule == (r->pitchType != 0xFFFF && r->pitchType >= LOBBY_PITCH_INDOOR))
+            break;
+    }
+}
+static void selectPitchType1(void)  { change_rules(next_pitch_allowed); }
 static void selectMinSubs1(void)    { change_rules(next_min_subs); }
 static void selectMaxSubs1(void)    { change_rules(next_max_subs); }
+
+/* INDOOR: HALFWAY LINE RULE: the NO HALF bit of the hall's PITCH TYPE. */
+static void flip_halfway(LobbyRules *r)
+{
+    if (r->pitchType != 0xFFFF && r->pitchType >= LOBBY_PITCH_INDOOR)
+        r->pitchType ^= LOBBY_PITCH_NO_HALF;    /* (only in the hall) */
+}
+static void selectSwitchHalfway(void)       { change_rules(flip_halfway); }
 
 static void selectMPSettingStart(void)
 {
@@ -3476,6 +3627,7 @@ static void tell_service(int32_t completed)
     r.host      = me == 1;
     r.completed = completed;
     r.style     = _gGameplayStyle;
+    r.hall      = rules->pitchType != 0xFFFF && rules->pitchType >= LOBBY_PITCH_INDOOR;
     memcpy(r.mine, goals[me - 1], sizeof r.mine);       /* (player 1 is the top team, team 1) */
     memcpy(r.theirs, goals[2 - me], sizeof r.theirs);
     snprintf(r.opponent, sizeof r.opponent, "%s", other ? other->name : "");
@@ -3990,6 +4142,7 @@ static const MenuSymbol k_handlers[] = {
     HANDLER(matchMaking_chat_scrollUp_onSelect),
     HANDLER(matchMaking_chat_scrollDown_onSelect),
     HANDLER(selectInputChatMsg),
+    HANDLER(selectSwitchHalfway),
     HANDLER(selectMPSettingStart),
     HANDLER(selectMPSettingExit),
 

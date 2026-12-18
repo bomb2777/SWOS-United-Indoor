@@ -16,6 +16,7 @@
 #include "endian_helpers.h"
 #include "display.h"    /* WIDE_MARGIN — centre the replay overlay in widescreen (0 on Amiga) */
 #include "dos_mode.h"   /* _gDosView — the overlay's DOS positions */
+#include "indoor.h"     /* the glass over a replay */
 
 /* ---- Sprite constants ---- */
 #define SPR_REPLAY_FRAME_00  1095
@@ -716,6 +717,10 @@ void SaveCoordinatesForHighlights(int16_t spriteIndexOrMarker, uint16_t x, uint1
     uint8_t *a1 = _currentHilPtr;
 
     if (spriteIndexOrMarker >= 0) {
+        /* (INDOOR, this fork's: its marker's slots on SDL are past the 11 bits a .HIL keeps --
+         *  left out of the in-match replay rather than drawn as another sprite) */
+        if (_gIndoor && spriteIndexOrMarker >= 0x800)
+            return;
         /* Pack sprite data: (index << 20) | (x << 10) | y, with bit 31 clear.
          * Stored big-endian so the high byte (which holds bit 31, the
          * frame-marker discriminator vs sprite-data) lands at offset 0
@@ -880,6 +885,7 @@ void DrawReplayFrame(void)
         s_modFirst = 0;
     }
 #endif
+    Indoor_DrawGlassBehind();       /* INDOOR: the top wall, behind the players */
 
     /* Read next entry after frame marker */
     d0 = BE_READ_U32(a0);
@@ -988,6 +994,10 @@ sprite_decode:
                               (uint16_t)(int16_t)sy);
 #ifdef SWOS_SDL_BUILD
             SmoothReplay_End(frame, 1);             /* (smooth motion: the figure into a cell) */
+#else
+            /* INDOOR: a box behind the bottom wall greyed (the PC lays the wall below) */
+            Indoor_GlassReplaySprite((uint16_t)sprIdx, (int16_t)(sx + Render_CameraX()),
+                                     (int16_t)(sy + Render_CameraY()));
 #endif
         }
     }
@@ -1019,6 +1029,9 @@ end_replay:
     return;
 
 after_decode:
+#ifdef SWOS_SDL_BUILD
+    Indoor_DrawGlassFront();        /* INDOOR: the bottom wall, over the replay's players */
+#endif
     /* loc_10C4E2: overlay drawing */
 
     /* The overlay's coordinates are each release's own, against its own screen:

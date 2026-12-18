@@ -49,6 +49,7 @@
 #include "kit_variants.h"
 #include "netplay_setup.h"
 #include "pitch.h"            /* the crowd (version 4) */
+#include "indoor.h"           /* the hall's floor (version 9) */
 
 #ifdef SWOS_SDL_BUILD
 
@@ -110,11 +111,12 @@ extern uint16_t _team1GoalsFirstLeg, _team2GoalsFirstLeg;
 #define NUM_TACTICS   6
 
 #define SETUP_MAGIC   0x53555020u    /* "SUP " */
-#define SETUP_VERSION 8     /* 2: the match-init seeds (_randomSeed and friends); 3: the tie rules;
+#define SETUP_VERSION 9     /* 2: the match-init seeds (_randomSeed and friends); 3: the tie rules;
                              * 4: the host's crowd (include/pitch.h); 5: both players' CALL BENCH;
                              * 6: the kit clash rule (include/kit_variants.h); 7: which players
                              * chose their kit (team_colors.c SetInGameTeamsOnlineKits); 8: KICK-OFF
-                             * BACK (match_setup.c PrepareForInitialKick) */
+                             * BACK (match_setup.c PrepareForInitialKick); 9: INDOOR's floor, after
+                             * the crowd (docs/INDOOR.md, phase 6) */
 
 /* magic, version, then the scalars, then (version 3) the tie rules, then the teams,
  * then the tactics. A version-2 setup -- a recording made before the cup rules --
@@ -128,6 +130,8 @@ extern uint16_t _team1GoalsFirstLeg, _team2GoalsFirstLeg;
 /* (version 4) the count of pitch files, then each one's crowd cells as the host's game
  * loads them: what both games play the crowd animation on (include/pitch.h). */
 #define CROWD_BYTES   (2u + PITCH_CROWD_FILES * PITCH_CROWD_CELLS * 2u)
+/* (version 9) the INDOOR floor the match is played on, plus one (0: outdoors). */
+#define INDOOR_BYTES  2u
 
 /* (version 5) after the tie rules, one word: player 1's CALL BENCH << 8 | player 2's
  * (0 button or taps, 1 taps only, 2 button only -- input_sdl.c INPUTSDL_BENCH_*). */
@@ -145,7 +149,7 @@ extern uint16_t _team1GoalsFirstLeg, _team2GoalsFirstLeg;
 uint32_t NetplaySetup_MaxBytes(void)
 {
     return HEADER_BYTES + SCALAR_BYTES + BENCH_BYTES + KITRULE_BYTES + KITCHOSEN_BYTES + KICKBACK_BYTES + TEAM_BYTES +
-           TACTIC_TOTAL + CROWD_BYTES + 8;
+           TACTIC_TOTAL + CROWD_BYTES + INDOOR_BYTES + 8;
 }
 
 /* CALL BENCH: each player's, for the setup this game sends (the lobby's, before Encode), and
@@ -218,7 +222,8 @@ static uint32_t setup_bytes(uint16_t version)
 {
     return HEADER_BYTES + SCALAR_COUNT * 2u + (version >= 3 ? TIE_WORDS * 2u : 0u) +
            (version >= 5 ? BENCH_BYTES : 0u) + (version >= 6 ? KITRULE_BYTES : 0u) +
-           (version >= 7 ? KITCHOSEN_BYTES : 0u) + (version >= 8 ? KICKBACK_BYTES : 0u) + TEAM_BYTES + TACTIC_TOTAL + (version >= 4 ? CROWD_BYTES : 0u);
+           (version >= 7 ? KITCHOSEN_BYTES : 0u) + (version >= 8 ? KICKBACK_BYTES : 0u) + TEAM_BYTES + TACTIC_TOTAL + (version >= 4 ? CROWD_BYTES : 0u) +
+           (version >= 9 ? INDOOR_BYTES : 0u);
 }
 
 /* The crowd of the last setup applied, and whether the next pitch loaded takes it. */
@@ -337,6 +342,10 @@ int32_t NetplaySetup_Encode(uint8_t *out, uint32_t cap)
         for (c = 0; c < PITCH_CROWD_CELLS; c++, p += 2)
             BE_WRITE_U16(p, ok ? cells[c] : (uint16_t)PITCH_CROWD_KEEP);
     }
+
+    /* (version 9) INDOOR: the host's floor, which the joiner and a re-simulation play on;
+     * 0x100 the halfway rule off (LINOLEUM NO HALF). */
+    BE_WRITE_U16(p, (uint16_t)(((_gIndoorOnlineFloor + 1) & 0xFF) | (_gIndoorOnlineNoHalf ? 0x100 : 0))); p += 2;
 
     return (int32_t)(p - out);
 }
@@ -496,6 +505,21 @@ int32_t NetplaySetup_Apply(const uint8_t *in, uint32_t len)
         s_haveCrowd = 1;
     }
 
+    /* (version 9) INDOOR: the floor, the setup's last word; before it, every online match
+     * was outdoors. */
+    _gIndoorOnlineFloor = INDOOR_OFF;
+    _gIndoorOnlineNoHalf = 0;
+    if (version >= 9) {
+        if (!s_haveCrowd)               /* (a crowd of another count: its bytes are there) */
+            p += CROWD_BYTES;
+        if (p + INDOOR_BYTES <= in + len) {
+            uint16_t w = BE_READ_U16(p);
+            _gIndoorOnlineFloor = (int16_t)((w & 0xFF) - 1);
+            _gIndoorOnlineNoHalf = (w & 0x100) ? 1 : 0;
+        }
+        p += INDOOR_BYTES;
+    }
+
     /* Not sent, because they are the same on both sides by definition. */
     _exitGameFlag = 0;
     _team1SelectedPlayerIndex = 0xFFFF;
@@ -514,6 +538,7 @@ enum {
     AT_TEAMS    = AT_KICKBACK + KICKBACK_BYTES,
     AT_TACTICS  = AT_TEAMS + 2 * (int)sizeof(TeamFileEx),
     AT_CROWD    = AT_TACTICS + TACTIC_TOTAL,
+    AT_INDOOR   = AT_CROWD + (int)CROWD_BYTES,
 };
 
 /* Encode the live setup, scribble over every global it covers, apply it back,
@@ -619,6 +644,9 @@ int32_t NetplaySetup_SelfTest(void)
             SAME(other[AT_TEAMS + 684 + 100] ^= 1);
             CMP_OK(NetplaySetup_Compare(buf, (uint32_t)n, other, (uint32_t)n, why, sizeof why) != 0,
                    "a changed team is refused");
+            SAME(other[AT_INDOOR + 1] ^= 1);
+            CMP_OK(NetplaySetup_Compare(buf, (uint32_t)n, other, (uint32_t)n, why, sizeof why) != 0,
+                   "another hall floor is refused");
             SAME(other[AT_KICKBACK + 1] ^= 1);
             CMP_OK(NetplaySetup_Compare(buf, (uint32_t)n, other, (uint32_t)n, why, sizeof why) != 0,
                    "another KICK-OFF BACK is refused");
@@ -758,6 +786,11 @@ int32_t NetplaySetup_Compare(const uint8_t *expected, uint32_t expectedLen,
             WHY("PLAYER %d'S TEAM (BYTE %u)", i + 1, (unsigned)k);
             return 1;
         }
+    }
+    /* INDOOR: the floor and the halfway rule, as the lobby showed them */
+    if (gotLen >= (uint32_t)AT_INDOOR + INDOOR_BYTES && BE_READ_U16(expected + AT_INDOOR) != BE_READ_U16(got + AT_INDOOR)) {
+        WHY("THE HALL'S FLOOR (%X, %X EXPECTED)", (unsigned)BE_READ_U16(got + AT_INDOOR), (unsigned)BE_READ_U16(expected + AT_INDOOR));
+        return 1;
     }
     /* The USER tactics a team plays: slot A is player 1's, B player 2's (assemble_match). The
      * other slots are nobody's in this match. */
