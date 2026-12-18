@@ -76,7 +76,7 @@ enum {
     REPORT_WAIT_MS   = 120000,      /* how long the other player may take to answer */
     REPORT_LOG_MAX   = 2 << 20,     /* the most of SWOS.log taken, from its end */
     REPORT_HALF_MAX  = 120 << 10,   /* under the link's 128 KB a message */
-    REPORT_PORT      = 19602,       /* MM_DEFAULT_PORT */
+    REPORT_PORT      = PROJECT_MM_PORT,     /* MM_DEFAULT_PORT */
 };
 
 typedef struct {
