@@ -54,6 +54,9 @@
  * checks that with this, the site's PUBLIC Ed25519 key -- 64 hex digits, "" none
  * (third_party/matchmaker/Server/include/AccountToken.h). It checks and cannot sign. */
 #define PROJECT_MM_TOKEN_KEY    "4919b38e049dd543b7ecf86ba64300226a3f54cd7950123ee6eaaa8affde89d4"
+/* Its port, UDP and TCP alike (the recorder and the match reports are the same program). A fork
+ * whose server shares its machine with another one gives its own. */
+#define PROJECT_MM_PORT         19602
 
 /* The player's folder: saves, SWOS.ini, SWOS.log, the assets the setup makes (swos_io.c,
  * tools/swosdata SwosData_DefaultAssetsDir) -- Documents/<it> on Windows, the app-data
