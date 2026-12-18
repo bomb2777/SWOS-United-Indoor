@@ -130,6 +130,9 @@ int32_t     Account_CanSelectMatch(void);
 /* The selected match's KICK-OFF, its competition's rule: 1 ANY WAY, 0 FORWARDS; -1 none (a friendly, a
  * ranked match, a competition that does not say): the host's lobby row decides. */
 int32_t     Account_KickoffRule(void);
+/* Where the match may be played (the lobby's PITCH TYPE): 1 in the hall only (INDOOR), 0 outdoors
+ * only -- a league or cup match's competition, a ranked series begun there --, -1 the host's choice. */
+int32_t     Account_HallRule(void);
 void        Account_LobbyOpened(int32_t host);
 void        Account_LobbyPeer(const char *name);    /* the other player's name has arrived */
 void        Account_LobbyPoll(void);                /* each frame the lobby is up */
@@ -194,6 +197,7 @@ typedef struct {
     int32_t  host;                  /* this player opened the game */
     int32_t  completed;
     int32_t  style;                 /* GAMEPLAY_*: the style it was played in (its ranking) */
+    int32_t  hall;                  /* played INDOOR: the hall's ranking, whatever the style */
     int32_t  mine[3], theirs[3];    /* goals: [0] the ninety minutes, [1] extra time, [2] penalties */
     char     opponent[24];
 } AccountResult;

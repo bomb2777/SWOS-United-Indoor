@@ -289,6 +289,9 @@ and what it needs, for whoever has that.
   files with a `.sample` beside each (its README).
 - `.gitmodules` lists it beside OpenSWOS's submodules: a merge that brings a new upstream
   submodule keeps both entries.
+- **INDOOR** (`src/indoor.c`, docs/INDOOR.md): a friendly six a side in a hall with glass walls, off
+  line, online and ranked (ranking 16). **Match code tests `_gIndoor` and nothing else, and with it
+  0 a match plays as without INDOOR.**
 
 ## The Amigas (from OpenSWOS, 2026-12-27)
 
