@@ -15,9 +15,15 @@
 #ifndef PROJECT_IDENTITY_H
 #define PROJECT_IDENTITY_H
 
+/* SWOS UNITED INDOOR -- the TEST BUILDS of INDOOR (docs/INDOOR.md), bomb2777/SWOS-United-Indoor.
+ * This header, NETPLAY_COMPAT's number and scripts/build_swosunited_indoor_server.sh differ from SWOS
+ * United's in ONE commit, the last of the branch, which is never part of a pull request: a test
+ * build installs beside SWOS United, has its own folder and its own server, never meets its
+ * players, is never replaced by its updater and posts nothing on its Discord. */
+
 /* The name, as the player reads it (window title, build line, messages). */
-#define PROJECT_NAME            "SWOS United"
-#define PROJECT_NAME_UPPER      "SWOS UNITED"         /* (the game's menus: capitals) */
+#define PROJECT_NAME            "SWOS United Indoor"
+#define PROJECT_NAME_UPPER      "SWOS UNITED INDOOR"         /* (the game's menus: capitals) */
 /* The version in numbers, MAJOR.MINOR.PATCH -- what the tools, the update lists and a comparison
  * work with. The player reads the third part as a letter, a release that only fixes: 0.9.0 is
  * "0.9", 0.9.1 "0.9B", 0.9.2 "0.9C", 1.0.0 "1.0" (src/build_info.c Build_ShownVersion, the one
@@ -27,9 +33,9 @@
 #define PROJECT_VERSION         "1.0.0"
 /* What a build that is not a release says after it in the window title, SWOS.log and --version
  * ("" for a release); the menu shows the number alone. */
-#define PROJECT_VERSION_STAGE   ""
+#define PROJECT_VERSION_STAGE   "INDOOR TEST"
 /* Where it lives (the setup's About window). */
-#define PROJECT_URL             "github.com/SWOS-United/SWOS-United"
+#define PROJECT_URL             "github.com/bomb2777/SWOS-United-Indoor"
 /* Its data setup (tools/swosdata): the window, and what messages tell the player to run. */
 #define PROJECT_SETUP_NAME      PROJECT_NAME " Setup"
 #define PROJECT_SETUP_PROGRAM   "swosunited-setup"    /* (its executable, its temp folder) */
@@ -38,32 +44,32 @@
  * install an UPGRADE of an earlier one. SWOS United's since its first installer (2026-11-14:
  * "SWOS United 8304cb22"); never change it, never give it to another product. */
 #define PROJECT_PUBLISHER       PROJECT_NAME
-#define PROJECT_WIN_APPID       "B773EA6E-B9C3-56DA-BD39-4E84B8ED22CB"
+#define PROJECT_WIN_APPID       "7FA19024-8628-4AB8-983B-592A8A72AECB"   /* (the test builds' own) */
 
 /* Online. The matchmaking server lists a game only to players with the same tag
  * (VERSION:<tag>/<NETPLAY_COMPAT>, mm_client.c; the server's Connections.cpp), the web
  * build's with -WEB after it; GGPO-X's session name; a custom team file's format. */
 /* (not "SWOSUNITED": OpenSWOS's own tag before its rename, 2026-10-18 -- old tester builds
  * still send it) */
-#define PROJECT_NETPLAY_TAG     "SWOS_UNITED"
-#define PROJECT_GGPO_GAME       "swos_united"
+#define PROJECT_NETPLAY_TAG     "SWOSU_INDOOR"
+#define PROJECT_GGPO_GAME       "swosu_indoor"
 #define PROJECT_TEAM_FORMAT     "swosunited-team"
 /* The public matchmaking server (and recorder, reports, team check): its host. */
-#define PROJECT_MM_HOST         "online.swos.eu"
+#define PROJECT_MM_HOST         "bombaj.swosunited.com"
 /* Its port, UDP and TCP alike (the recorder and the match reports are the same program). A fork
  * whose server shares its machine with another one gives its own. */
-#define PROJECT_MM_PORT         19602
+#define PROJECT_MM_PORT         19603     /* (19602 there: OpenSWOS-Indoor's) */
 
 /* The player's folder: saves, SWOS.ini, SWOS.log, the assets the setup makes (swos_io.c,
  * tools/swosdata SwosData_DefaultAssetsDir) -- Documents/<it> on Windows, the app-data
  * folder <it> on macOS and the Switch, ~/<dot dir> elsewhere. */
-#define PROJECT_USER_DIR        "SWOSU"
-#define PROJECT_USER_DOT_DIR    ".swosunited"
+#define PROJECT_USER_DIR        "SWOSU-Indoor"
+#define PROJECT_USER_DOT_DIR    ".swosunited-indoor"
 /* The player's folder's name until 2026-12-05 (Windows and macOS): one found there and none
  * by the new name is moved over, once, by the game, the setup and DLC-Manager alike
  * (swos_io.c user_dir_moved) -- saves, SWOS.ini, mods and assets go with it. The Switch's
  * save mount keeps it (its saves are tied to it). A fork without one leaves it undefined. */
-#define PROJECT_USER_DIR_OLD    "SWOSUnited"
+/* (not defined for the test builds: they would take a SWOS United player's old folder over) */
 
 /* Accounts (include/online_account.h): a SWOS United player logs in to swos.swosunited.com --
  * src/online_account_united.c; OpenSWOS's src/online_account.c compiles to nothing. */
@@ -72,7 +78,7 @@
 /* The phone apps (packaging/android, packaging/mobile/CMakeLists.txt; docs/MOBILE.md): the Android
  * application id and the iOS bundle id -- an app's identity in its store and on the phone, so a
  * fork's own apps install beside OpenSWOS's. Read from here by the mobile build. */
-#define PROJECT_APP_ID          "com.swosunited.game"   /* (SWOS United's own, from swosunited.com: beside OpenSWOS's on a phone) */
+#define PROJECT_APP_ID          "com.swosunited.indoor"   /* (SWOS United's own, from swosunited.com: beside OpenSWOS's on a phone) */
 
 /* The phone apps' link scheme: OpenSWOS Setup's Wi-Fi copy opens the app with
  * <scheme>://get?h=<address>&k=<key> (include/phone_copy.h). A fork's own, so a link opens its app.
@@ -105,7 +111,7 @@
 /* The Discord posts (src/live_ticker.c): SWOS 2020's relay on sensiblesoccer.de, which keeps the
  * webhooks and posts to its server's LIVE TICKERS and LIVE SCORE BOARDS channels; the game sends a
  * channel name ("live_ticker_friendly", ...) and the text, never a webhook. "" posts nothing. */
-#define PROJECT_DISCORD_PROXY   "https://swos.swosunited.com/swos2020/discord_proxy.php"
+#define PROJECT_DISCORD_PROXY   ""   /* (the test builds post nothing) */
 
 /* Where SWOS 2020 keeps its players' custom teams: <USER>.TEAM, <USER>_2.TEAM, <USER>_3.TEAM
  * (MY CUSTOM TEAMS' IMPORT FROM SWOS 2020, src/united_teamimport.c). */
@@ -228,7 +234,7 @@
 /* The game's own updates (src/united_update.c, docs/UPDATES.md): the folder on the project's
  * server with <platform>.json, the newest version's list of files, and files/, every file under
  * its SHA-256. Not defined: the game never asks. OpenSWOS: not defined. */
-#define PROJECT_UPDATE_URL      "https://swos.swosunited.com/swos2020/dlc/swosutd/update/"
+/* (not defined for the test builds: SWOS United's would replace them) */
 
 /* UNLISTED MODS: canonical mods that come with the game but are the game's own to turn on --
  * never on the MODS screen, and not turned on by SWOS.ini's [mods] enabled. Slugs. OpenSWOS: none. */
@@ -242,6 +248,9 @@
 
 /* INDOOR (docs/INDOOR.md), six a side in a hall: 1 starts the first FRIENDLY of a run and an online
  * lobby in the hall (LINOLEUM), 0 outdoors as always -- INDOOR is then one click away. */
-#define PROJECT_INDOOR_DEFAULT  0
+#define PROJECT_INDOOR_DEFAULT  1   /* (the test builds: on, the owner 2026-12-18) */
+/* (the test builds alone: their ranked and league matches are the hall's, so nothing of theirs
+ * reaches SWOS United's outdoor rankings) */
+#define PROJECT_INDOOR_RANKED_ONLY 1
 
 #endif /* PROJECT_IDENTITY_H */
