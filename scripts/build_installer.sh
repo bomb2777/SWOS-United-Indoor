@@ -67,7 +67,7 @@ VERSION=""
 STAGE_ONLY=0
 
 # Mirrors FULL_DATA_DIRS in scripts/build_dist.sh. See "WHAT SHIPS" above.
-DATA_DIRS="data grafs grafs_aga grafs_dos grafs_2020 grafs_arcade grafs_jag sound sound_dos data_json setup mods"
+DATA_DIRS="data grafs grafs_aga grafs_dos grafs_2020 grafs_arcade grafs_jag grafs_indoor sound sound_indoor sound_dos data_json setup mods"
 # The data setup's window (tools/swosdata/build.bat static): the installer runs
 # it when it finishes, because the game cannot start without the player's data.
 # (built under PROJECT_SETUP_PROGRAM's name since 2026-11-28 -- tools/swosdata/CMakeLists.txt --, set

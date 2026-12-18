@@ -8,6 +8,7 @@
 #include "game_types.h"
 #include "display.h"
 #include "dos_mode.h"   /* _gDosGameplay: SIM_CAM_AIM_* */
+#include "indoor.h"     /* INDOOR: the camera on the court */
 
 /* cameraX / cameraY are FixedPoint unions (see game_types.h).
  *   cameraX.raw     = full 32-bit 16.16 fixed-point value
@@ -560,6 +561,48 @@ offset_and_clamp_to_view:
     targetX += (int16_t)_cameraXVelocity;
     targetY += (int16_t)_cameraYVelocity;
 
+    /* INDOOR: across, the ball followed as outdoors but only over the hall, stand to
+     * stand (INDOOR_HALL_*); along, only as far as the stands behind the goals
+     * (INDOOR_VIEW_*). indoor.h. */
+    /* ... but not while the bench is called: then the camera goes to the bench, as
+     * outdoors, or the substitutes menu (drawn there) cannot be seen. */
+    if (_gIndoor && _trainingGame == 0 &&
+        _inSubstitutesMenu == 0 && _leavingSubsMenu == 0 && _waitForPlayerToGoInTimer == 0) {
+        int16_t minY = (int16_t)INDOOR_VIEW_TOP;
+        int16_t maxY = (int16_t)(INDOOR_VIEW_BOTTOM - _sim_view_height);
+        /* On a wider display the picture is DRAWN wider than the simulation's 336 (display.h
+         * _sim_draw_width -- the width both players agreed online, so the camera stays the
+         * same on both), its left edge the camera scaled onto the wider pan (camera.c
+         * viewOriginX16: x * (672 - W) / (672 - 336)): those edges too must stay on the side
+         * stands, never the floor past them (the owner, 2026-12-01). */
+        int16_t minX = (int16_t)INDOOR_HALL_LEFT;
+        int16_t maxX = (int16_t)(INDOOR_HALL_RIGHT - _sim_view_width);
+        {
+            const int32_t w = _sim_draw_width, pan = 0x2A0 - _sim_view_width, wpan = 0x2A0 - w;
+            if (w > _sim_view_width && wpan > 0) {
+                minX = (int16_t)((INDOOR_HALL_LEFT * pan + wpan - 1) / wpan);
+                maxX = (int16_t)((INDOOR_HALL_RIGHT - w) * pan / wpan);
+            }
+        }
+        if (maxX < minX)
+            targetX = (int16_t)((INDOOR_HALL_LEFT + INDOOR_HALL_RIGHT - _sim_view_width) / 2);
+        else if (targetX < minX)
+            targetX = minX;
+        else if (targetX > maxX)
+            targetX = maxX;
+        if (maxY < minY)
+            targetY = (int16_t)(449 - _sim_view_height / 2);
+        else if (targetY < minY)
+            targetY = minY;
+        else if (targetY > maxY)
+            targetY = maxY;
+        /* A camera outside the hall's view (whatever put it there) jumps to its target
+         * instead of gliding in over the floor and the map's hidden row 0. */
+        if (_cameraY.s.i < minY - 16 || _cameraY.s.i > maxY + 16)
+            SetCameraCoordinates(targetX, targetY);
+        goto clamped_to_view;
+    }
+
     /* Clamp X so the _screen_width-wide view stays on the pitch. */
     {
         /* pitchWidth(0x2A0=672) - viewWidth = how far the camera may pan and keep the
@@ -576,6 +619,10 @@ offset_and_clamp_to_view:
             if (targetX >= xMax)
                 targetX = xMax;
         }
+        /* INDOOR: the bench is called -- the outdoor bench view, moved with the bench */
+        if (_gIndoor && _trainingGame == 0 &&
+            (_inSubstitutesMenu != 0 || _leavingSubsMenu != 0 || _waitForPlayerToGoInTimer != 0))
+            targetX = (int16_t)(targetX + INDOOR_BENCH_SHIFT);
     }
 
     /* Clamp Y based on game mode */
@@ -591,6 +638,7 @@ offset_and_clamp_to_view:
             targetY = SIM_CAMERA_MAX_Y;
     }
 
+clamped_to_view:
     /* ---- Compute fixed-point delta from current camera position ---- */
     {
         int16_t cameraIntX = (int16_t)(_cameraX.raw >> 16);

@@ -1231,6 +1231,11 @@ typedef struct Menu_FriendlyGame
   MenuCmd_Colors entry10_colors;
   MenuCmd_TextNoPtr entry10_text;
   MenuCommand entry10_end;
+  MenuMark_StartMenu menu3Start;                        /* OpenSWOS INDOOR (SDL only) */
+  MenuEntry_Byte_Colors_TextPtr entry11;                /* "INDOOR" */
+  MenuEntry_Byte_Nav_Colors_TextPtr_OnSelect entry12;   /* OFF / LINOLEUM: FriendlyIndoorProc */
+  MenuEntry_Byte_Colors_TextPtr entry13;                /* "HALFWAY LINE RULE" (2026-12-01) */
+  MenuEntry_Byte_Nav_Colors_TextPtr_OnSelect entry14;   /* ON / OFF: FriendlyHalfwayProc */
   MenuMark markEndMenu;
 } Menu_FriendlyGame;
 #pragma pack(pop)

@@ -20,10 +20,17 @@
 #include "animated_patterns.h"
 #include "game_types.h"
 #include "display.h"
+#include "indoor.h"      /* INDOOR: the stands behind the goals */
 #ifdef SWOS_SDL_BUILD
 #include "mod_api.h"
 #include "mod_hooks.h"
 #endif
+
+/* INDOOR: the camera tops at which a stand is in view -- the top one's last row above
+ * the camera's top edge (outdoors rows 1-3: 64), the bottom one's first row less 272
+ * (outdoors row 51: 816 - 272 = 544). */
+#define INDOOR_FANS_TOP_SEEN     ((INDOOR_CROWD_TOP_ROW + INDOOR_CROWD_ROWS) * 16)
+#define INDOOR_FANS_BOTTOM_SEEN  (INDOOR_CROWD_BOTTOM_ROW * 16 - (816 - 544))
 
 /* ---- external asm globals ---- */
 extern uint16_t _replayState;
@@ -79,6 +86,16 @@ extern uint8_t  _pitchChunkyBuffer[];
 #define ANIM_TILE_SIZE_SHIFT  TILE_SIZE_SHIFT
 #define ANIM_MAX_TILE_OFFSET  MAX_FAN_TILE_OFFSET
 #endif
+/* A fan tile the animation may swap (odd sitting <-> the next even, jumping): the stadium's
+ * crowd, 1..MAX_FAN_TILE_INDEX, and (INDOOR) the side stands' own turned fans (indoor.h
+ * INDOOR_SIDE_FAN_TILE, 8 from there; odd sitting there too). Outdoors exactly the original. */
+static int32_t fan_tile(int32_t index)
+{
+    if (index >= 1 && index <= MAX_FAN_TILE_INDEX)
+        return 1;
+    return _gIndoor && index >= INDOOR_SIDE_FAN_TILE && index < INDOOR_SIDE_FAN_TILE + INDOOR_SIDE_FAN_TILES;
+}
+
 /* animPatternsRandomTable: 64-byte permutation table (entries 0..62
  * plus a trailing 0) that `DrawAnimatedPatterns` walks to pick pitch
  * tile indices for the per-frame fan animations. The table is shuffled
@@ -344,7 +361,9 @@ static void resetAnimatedPatterns(uint32_t *a0, int16_t count)
 
     for (i = count; i >= 0; i--) {
         uint32_t d0 = *a0 - baseAddr;
-        if (d0 != 0 && d0 <= ANIM_MAX_TILE_OFFSET && !(d0 & ANIM_TILE_SIZE)) {
+        if (d0 != 0 && (d0 <= ANIM_MAX_TILE_OFFSET ||
+                         (!(d0 & (ANIM_TILE_SIZE - 1)) && fan_tile((int32_t)(d0 >> ANIM_TILE_SIZE_SHIFT)))) &&
+            !(d0 & ANIM_TILE_SIZE)) {
             /* animated variant (even tile index) → subtract one tile → static */
             *a0 -= ANIM_TILE_SIZE;
 #ifdef SWOS_SDL_BUILD
@@ -377,11 +396,21 @@ ResetAnimatedPatternsForBothTeams(void)
     if (_trainingGame != 0)
         return;
 
-    /* top fans section: offset 0xA8 bytes = 42 longs, 126 entries */
-    resetAnimatedPatterns((uint32_t *)((uint8_t *)_pitchDatBuffer + 0xA8), 125);
+    /* top fans section: offset 0xA8 bytes = 42 longs, 126 entries
+     * (INDOOR: the stands' rows, indoor.h -- 0xA8 is row 1 x 42 x 4) */
+    resetAnimatedPatterns((uint32_t *)((uint8_t *)_pitchDatBuffer +
+                                       INDOOR_OR(0xA8, INDOOR_CROWD_TOP_ROW * 42 * 4)),
+                          INDOOR_OR(125, INDOOR_CROWD_ROWS * 42 - 1));
 
-    /* bottom fans section: offset 0x2178 bytes = 2142 longs, 126 entries */
-    resetAnimatedPatterns((uint32_t *)((uint8_t *)_pitchDatBuffer + 0x2178), 125);
+    /* bottom fans section: offset 0x2178 bytes = 2142 longs, 126 entries (row 51) */
+    resetAnimatedPatterns((uint32_t *)((uint8_t *)_pitchDatBuffer +
+                                       INDOOR_OR(0x2178, INDOOR_CROWD_BOTTOM_ROW * 42 * 4)),
+                          INDOOR_OR(125, INDOOR_CROWD_ROWS * 42 - 1));
+
+    /* INDOOR: the side stands, every row between the end stands */
+    if (_gIndoor)
+        resetAnimatedPatterns((uint32_t *)((uint8_t *)_pitchDatBuffer + INDOOR_SIDE_FIRST_ROW * 42 * 4),
+                              INDOOR_SIDE_ROWS * 42 - 1);
 }
 
 #ifdef SWOS_SDL_BUILD
@@ -470,7 +499,7 @@ static void drawFanMirror(int16_t baseIdx, int do_toggle, uint16_t d4)
     {
         uint32_t *mp = ((uint32_t *)(void *)_pitchDatBuffer) + mirrorIdx;
         int32_t mti = (int32_t)(((uint32_t)(*mp - ANIM_TILE_BASE)) >> ANIM_TILE_SIZE_SHIFT);
-        if (mti == 0 || mti > MAX_FAN_TILE_INDEX)
+        if (!fan_tile(mti))
             return;
     }
 
@@ -480,7 +509,7 @@ static void drawFanMirror(int16_t baseIdx, int do_toggle, uint16_t d4)
             (int32_t)(((uint32_t)(*p - ANIM_TILE_BASE)) >> ANIM_TILE_SIZE_SHIFT);
         int32_t newIndex;
 
-        if (tileIndex == 0 || tileIndex > MAX_FAN_TILE_INDEX)
+        if (!fan_tile(tileIndex))
             return;                   /* not an animatable fan tile here */
         if (tileIndex & 1) {
             if (d4 == 0) return;      /* static wanted, already static */
@@ -554,7 +583,8 @@ DrawAnimatedPatterns(void)
              * turns both halves round (SWOS2 sub_12F720, swos.asm DrawAnimatedPatterns). Until
              * 2026-12-04 both halves asked for the other team: the conceding side's fans cheered. */
             TeamGame *scoredTeamPtr = _teamScoredGamePtr;
-            if ((int16_t)_cameraY.s.i > 440) {
+            /* INDOOR: halfway between the two stands' thresholds below */
+            if ((int16_t)_cameraY.s.i > INDOOR_OR(440, (INDOOR_FANS_TOP_SEEN + INDOOR_FANS_BOTTOM_SEEN) / 2)) {
                 /* bottom of pitch */
                 if (_fansSidesSwapped != 0)
                     goto check_bottom_team;
@@ -706,8 +736,25 @@ pattern_loop:
             if (_animPatternsIndex >= 64)
                 _animPatternsIndex = 0;
 
+            /* INDOOR: every other pick is a cell of the side stands, in the rows on
+             * screen: the random value's row within the view (17 rows), and one of the
+             * side columns (both stands' together) from the value and the pick's index. */
+            if (_gIndoor && (_animPatternsIndex & 1)) {
+                swapTwoRandomIndicesFromAnimPatternsTable();
+                randomVal = (int8_t)_animPatternsRandomTable[_animPatternsIndex];
+                row = (int16_t)(((int16_t)_cameraY.s.i >> 4) + randomVal % 17);
+                if (row < INDOOR_SIDE_FIRST_ROW || row >= INDOOR_SIDE_FIRST_ROW + INDOOR_SIDE_ROWS)
+                    continue;
+                col = (int16_t)((randomVal + _animPatternsIndex) % (2 * INDOOR_SIDE_COLS));
+                col = (int16_t)(col < INDOOR_SIDE_COLS ? INDOOR_SIDE_LEFT_COL + col
+                                                       : INDOOR_SIDE_RIGHT_COL + col - INDOOR_SIDE_COLS);
+                pitchIdx = (int16_t)(row * 42 + col);
+                d3 = pitchIdx;
+                goto have_pattern_cell;
+            }
+
             /* check camera Y to determine which fan section */
-            if ((int16_t)_cameraY.s.i < 64) {
+            if ((int16_t)_cameraY.s.i < INDOOR_OR(64, INDOOR_FANS_TOP_SEEN)) {
                 /* top of pitch: sprite range 21..83 */
                 swapTwoRandomIndicesFromAnimPatternsTable();
                 randomVal = (int8_t)_animPatternsRandomTable[_animPatternsIndex];
@@ -716,12 +763,13 @@ pattern_loop:
                 if (_otherTeamScored != 0 && randomVal >= 21 && randomVal < 42)
                     d4 = 0;
 
-                spriteIdx = randomVal + 21;
-            } else if ((int16_t)_cameraY.s.i >= 544) {
+                /* (INDOOR: the stand's three rows nearest the court) */
+                spriteIdx = randomVal + INDOOR_OR(21, (INDOOR_CROWD_TOP_ROW + INDOOR_CROWD_ROWS - 3) * 21);
+            } else if ((int16_t)_cameraY.s.i >= INDOOR_OR(544, INDOOR_FANS_BOTTOM_SEEN)) {
                 /* bottom of pitch: sprite range 1071..1133 */
                 swapTwoRandomIndicesFromAnimPatternsTable();
                 randomVal = (int8_t)_animPatternsRandomTable[_animPatternsIndex];
-                spriteIdx = randomVal + 1071;
+                spriteIdx = randomVal + INDOOR_OR(1071, INDOOR_CROWD_BOTTOM_ROW * 21);
             } else {
                 /* middle of pitch: fans not visible, skip */
                 continue;
@@ -736,6 +784,8 @@ pattern_loop:
              * drew different random numbers from frame 19. */
             pitchIdx = row * 42 + col + (Sim_DrawCameraX() >> 4);
             d3 = pitchIdx;
+
+        have_pattern_cell:
 
             /* bounds check: tileEntryPtr must be within the 9240-byte
              * pitch pointer table. The original asm used `currentMenu`
@@ -760,7 +810,7 @@ pattern_loop:
             tileOffset = (int32_t)(tileVal - ANIM_TILE_BASE);
             tileIndex = (int32_t)((uint32_t)tileOffset >> ANIM_TILE_SIZE_SHIFT);
 
-            if (tileIndex == 0 || tileIndex > MAX_FAN_TILE_INDEX)
+            if (!fan_tile(tileIndex))
                 continue;
 
             {

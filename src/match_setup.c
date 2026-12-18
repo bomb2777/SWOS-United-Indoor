@@ -12,6 +12,7 @@
 #include "jag_graphics.h"
 #include "dos_gameplay.h"   /* ApplyGameStyle — the pitch factors below latch its tables */
 #include "game_types.h"
+#include "indoor.h"          /* INDOOR: the walk-on at the court's edge */
 #include "display.h"        /* single source of `#define AGA` — without it the #ifdef AGA
                              * pitch-palette block below is silently compiled out (ran the
                              * OCS 16-colour path on AGA). See docs/AGA.md §9a. */
@@ -392,6 +393,10 @@ void InitPlayersBeforeEnteringPitch(void)
             Sprite *sprite = *spritesTableA++;
             sprite->x.s.i  = *coords++ + 591;
             sprite->y.s.i  = *coords++ + 449;
+            /* INDOOR: not out of the tunnel through the stand -- they appear at the court's
+             * edge, the queue (100..300 px past the touchline outdoors) squeezed inside it. */
+            if (_gIndoor)
+                sprite->x.s.i = (int16_t)(INDOOR_RIGHT - 10 - (0x12C - (sprite->x.s.i - 591)) / 8);
 
             /* Add random jitter 0..7 to X */
             uint8_t r = Rand();
@@ -428,6 +433,7 @@ void InitPlayersBeforeEnteringPitch(void)
             spritesTableA = _team2SpritesTable;
         }
     }
+    Indoor_PlayersEntered();    /* INDOOR: a time penalty goes on over half time */
     { extern void ModMatch_PlayersEntered(void); ModMatch_PlayersEntered(); }   /* a mod's lines left out */
 }
 
@@ -643,6 +649,8 @@ void GameOver(void)
     if (!_gDosGameplay && _gGameplayStyle != GAMEPLAY_XBLA && _trainingGame == 0) {   /* (the Xbox 360 game: as DOS) */
         viewY = 16;
     }
+    if (_gIndoor)
+        viewY = INDOOR_VIEW_TOP;    /* INDOOR: the hall's top end, not the stadium's */
     ReplayUpdateCameraAndSwapBuffers(viewX, viewY);
     UpdatePlanePtrsAndBlitParams();
 
@@ -782,7 +790,9 @@ void PrepareForInitialKick(void)
     _foulXCoordinate = 0x150;
     _foulYCoordinate = 0x1C1;
     _cameraDirection = direction;
-    _playerTurnFlags = turnFlags;
+    /* INDOOR: the kick-off may go backwards (a tester, 2026-11-24): every direction, as at a
+     * free kick, not only sideways and forwards */
+    _playerTurnFlags = _gIndoor ? 0xFF : turnFlags;
     _lastTeamPlayedBeforeBreak = kickoffTeam;
     _stoppageTimerTotal = 0;
     _stoppageTimerActive = 0;
@@ -880,6 +890,7 @@ void ApplyPitchPaletteAndFactors(void)
             }
             if (_gImprovedPitchPalette && (pitchIdx == 2 || pitchIdx == 3))   /* (launcher options, agent B) */
                 ((uint16_t *)_gamePalette)[_paletteIndices[2]] = pitchIdx == 2 ? 0x03A0 : 0x0380;
+            Indoor_CourtPalette((uint16_t *)_gamePalette);     /* INDOOR: the court teal */
         }
 #else
         {
