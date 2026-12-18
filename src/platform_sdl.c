@@ -322,13 +322,22 @@ static struct {
     int       undoX, undoY, undoH, undoCount;   /* the atlas before the last cell (Platform_SpriteCellUndo) */
 } s_atlas;
 
+/* Smooth motion shows the figures too. Not INDOOR: the glass in front of them is laid over the
+ * finished frame (indoor.c Indoor_DrawGlassFront), and figures drawn after the frame would stand
+ * before it -- in the hall the camera alone is smooth. */
+static int smooth_figures_on(void)
+{
+    extern int16_t _gIndoor;
+    return smooth_motion_on() && s_smooth_motion == 2 && !_gIndoor;
+}
+
 /* A figure about to be drawn: its cell, as the frame buffer's base to draw it with (the figure's
  * place on the screen, x, y, taken off: the blit then lands in the cell). NULL: no cell -- smooth
  * motion is not showing figures, the figure is off the screen, or there is no room. */
 uint8_t *Platform_SpriteCell(const void *id, int x, int y, int w, int h, int32_t worldX, int32_t worldY,
                              int drawnX, int drawnY)
 {
-    if (!smooth_motion_on() || s_smooth_motion != 2 || w <= 0 || h <= 0 || w > _screen_width ||
+    if (!smooth_figures_on() || w <= 0 || h <= 0 || w > _screen_width ||
         s_atlas.count >= kAtlasSprites)
         return NULL;        /* (2: with the figures; 1: the camera alone, to compare) */
     if (x >= _screen_width || y >= _screen_height || x + w <= 0 || y + h <= 0)
@@ -383,7 +392,7 @@ uint8_t *Platform_SpriteCell(const void *id, int x, int y, int w, int h, int32_t
 /* The match's (or a replay's) figures are drawn into cells, not the frame. */
 int32_t Platform_SmoothFigures(void)
 {
-    return smooth_motion_on() && s_smooth_motion == 2;
+    return smooth_figures_on();
 }
 
 /* The cell just given is a replay's figure with this image: the same image is paired first. */
@@ -445,7 +454,7 @@ extern volatile uintptr_t _frontbufferBasePtr;
 uintptr_t Platform_OverLayerBegin(void)
 {
     uintptr_t frame;
-    if (!smooth_motion_on() || s_smooth_motion != 2 || !s_atlas.count)
+    if (!smooth_figures_on() || !s_atlas.count)
         return 0;
     if (!s_over) {
         s_over = (uint8_t *)SDL_malloc((size_t)PITCH_VIEW_MAX_WIDTH * PLATFORM_SCREEN_H);
@@ -642,6 +651,17 @@ static volatile int s_screenshot_key;
 
 /* A screenshot at the next full render, as F12 takes one (the career autopilot's test
  * switch SWOS_GOLDEN_SHOT_COMP, career_autopilot.c). */
+/* The palette as the screen shows it now (fades included), 256 x RGB: the indoor glass
+ * builds its "seen through the glass" colours from it (indoor.c). */
+void Platform_PaletteRGB(uint8_t rgb[768])
+{
+    for (int i = 0; i < 256; i++) {
+        rgb[i * 3 + 0] = s_palette[i].r;
+        rgb[i * 3 + 1] = s_palette[i].g;
+        rgb[i * 3 + 2] = s_palette[i].b;
+    }
+}
+
 void Platform_RequestScreenshot(void)
 {
     s_screenshot_request = 1;
@@ -2291,6 +2311,7 @@ static void refresh_palette_from_copper(void)
         extern uint16_t _pitchNumberAndType;
         uint8_t rgb[768];
         DosGfx_BuildPalette((int)(_pitchNumberAndType & 0xFF), rgb);
+        { extern void Indoor_CourtPaletteRGB(uint8_t *rgb); Indoor_CourtPaletteRGB(rgb); }  /* INDOOR */
         /* Apply the current fade level so fades work on the DOS palette like the
          * copper path does (g_fadeLevel: 0x80 bright .. 0 black; rgb*level/0x80).
          * DosGfx_BuildPalette rebuilds full-bright RGB each frame, so without
