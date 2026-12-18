@@ -1,104 +1,86 @@
 <p align="center"><img src="docs/images/swosunited-logo.png" alt="SWOS United" width="420"></p>
 
-<p align="center">
-  <a href="https://github.com/SWOS-United/SWOS-United/releases/latest"><img src="https://img.shields.io/github/v/release/SWOS-United/SWOS-United?label=release&color=007ec6" alt="release"></a>
-  <a href="https://github.com/SWOS-United/SWOS-United/releases"><img src="https://img.shields.io/github/downloads/SWOS-United/SWOS-United/total?label=downloads&color=4c1" alt="downloads"></a>
-  <img src="https://img.shields.io/badge/Windows-10%2B-007ec6" alt="Windows 10+">
-  <img src="https://img.shields.io/badge/macOS-11%2B-007ec6" alt="macOS 11+">
-  <img src="https://img.shields.io/badge/Intel%20%2B%20Apple%20Silicon-Universal-555" alt="Intel + Apple Silicon: Universal">
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/SWOS-United/SWOS-United?label=license&color=4c1" alt="license"></a>
-</p>
+# SWOS United Indoor
 
-# SWOS United
+> **A fork of [SWOS United](https://github.com/SWOS-United/SWOS-United)** -- *Sensible World of
+> Soccer*, rebuilt in C, with online play. This fork adds **INDOOR**: six-a-side football in a
+> hall with glass walls, offline, online and ranked. Everything else is SWOS United 1.0.
 
-***Sensible World of Soccer*, rebuilt in C from the Amiga original.** Same game, same feel,
-on **Windows (10 or later), macOS, Linux**, the **Amiga 1200**, **Android**, **iPhone/iPad**
-and **PortMaster handhelds**, with **online play**: ranked matches, leagues and rankings on
-[swos.swosunited.com](https://swos.swosunited.com).
+These are **test builds**: INDOOR is meant to become part of SWOS United itself. They install
+beside SWOS United, keep their own settings and saves, and use their own server, so nothing you do
+here touches your SWOS United.
 
-<p align="center"><b><a href="https://swos.swosunited.com/download">Download SWOS United</a></b></p>
+<p align="center"><b><a href="https://github.com/bomb2777/SWOS-United-Indoor/releases">Download from the releases page</a></b></p>
 
-## Getting started
+<p align="center"><img src="docs/images/screenshots/indoor/linoleum.png" alt="An indoor match on linoleum" width="640"></p>
 
-**Official downloads: [swos.swosunited.com/download](https://swos.swosunited.com/download)**
-(the files themselves are on this repository's
-[Releases](https://github.com/SWOS-United/SWOS-United/releases)).
+## What INDOOR is
 
-1. **[Download it](https://swos.swosunited.com/download)** for your computer or phone.
-2. **[Install it](INSTALL.md)**: a step-by-step guide with pictures.
-3. For online play, **[register](https://swos.swosunited.com/register)** an account and log in
-   from MULTIPLAYER.
-
-SWOS United needs **your own copy of *Sensible World of Soccer 96/97*** (the PC version from
-[GOG](https://www.gog.com/en/game/sensible_world_of_soccer_9697) is the easiest). The
-game's graphics, music and teams aren't included: SWOS United Setup makes them from your
-copy, once. [INSTALL.md](INSTALL.md) shows you how.
+- **Six a side in a hall.** The ball never goes out: it comes off the glass. Goals, fouls, the
+  keeper's throw over the halfway line and half time are the only stoppages. 2 x 20 minutes.
+- **Three floors**, each playing like a SWOS pitch type:
+  - **LINOLEUM** -- fast and bouncy (hard)
+  - **ASPHALT** -- fast and slippery (frozen)
+  - **ARTIFICIAL GRASS** -- like a normal pitch
+- **HALFWAY LINE RULE** on or off: with it on, a keeper's throw over the halfway line is a free
+  kick to the other side.
+- **The hall's rules:** a red card is a 5-minute time penalty, after which the player comes back;
+  substitutions while the keeper holds the ball, as many as you like; a two-man wall at free kicks
+  near goal.
+- **Six indoor tactics** (2-2-1, 2-1-2, 1-2-2, 3-1-1, 1-3-1, 1-1-3) and **six of your own** in the
+  tactic editor.
+- **Online and ranked:** ranked matches in the hall count in the **SWOS Indoor** ranking on
+  [swos.swosunited.com](https://swos.swosunited.com).
+- All of SWOS United's play styles, widescreen, replays, and the Amiga 1200 version.
 
 ## Screenshots
 
 | | |
 |---|---|
-| ![Title screen](docs/images/screenshots/united/01_title.png) | ![Main menu](docs/images/screenshots/united/03_main_menu_amiga.png) |
-| The title screen | The main menu |
-| ![Main menu, PC colours](docs/images/screenshots/united/04_main_menu_pc.png) | ![Choosing kits](docs/images/screenshots/united/02_uniforms.png) |
-| The main menu, PC colours | Choosing kits for a match |
-| ![Matchmaking](docs/images/screenshots/united/08_matchmaking.png) | ![Premier League table](docs/images/screenshots/united/05_league_table.png) |
-| Online matchmaking: ranked, leagues, rankings | A World 26/27 league |
-| ![Champions League](docs/images/screenshots/united/09_champions_league.png) | ![FIFA ranking](docs/images/screenshots/united/07_fifa_ranking.png) |
-| The Champions League's league phase | The moving national-team ranking |
-| ![Italy's competitions](docs/images/screenshots/united/10_italy_competitions.png) | ![Bank statement](docs/images/screenshots/united/06_bank_statement.png) |
-| Real leagues and cups, Serie D included | Career finances, FFP and UEFA prizes |
+| ![FRIENDLY](docs/images/screenshots/indoor/friendly.png) | ![The lobby](docs/images/screenshots/indoor/lobby.png) |
+| FRIENDLY: the floor and the halfway line rule | The online lobby: the host picks the floor |
+| ![Asphalt](docs/images/screenshots/indoor/asphalt.png) | ![Artificial grass](docs/images/screenshots/indoor/artificial_grass.png) |
+| ASPHALT | ARTIFICIAL GRASS |
+| ![Linoleum](docs/images/screenshots/indoor/linoleum.png) | ![The stands](docs/images/screenshots/indoor/stands.png) |
+| LINOLEUM: players behind the front glass | The stands behind the glass |
 
-## What's in it
+## Install (Windows 10 or later)
 
-- **The whole game:** friendlies, leagues, cups and the full career.
-- **Three play styles:** AMIGA, DOS and XBLA, each true to its original.
-- **Online multiplayer:** ranked matches, online leagues and rankings, across all platforms,
-  with a [swos.swosunited.com](https://swos.swosunited.com) account.
-- **Smooth motion** at your monitor's refresh rate, and **widescreen** at any resolution with
-  sharp pixels.
-- **AMIGA or PC look:** graphics, menus, sound and music of your choice.
-- **No more kit clashes:** 50 kit colours; the keeper and the referee always stand out.
-- **Replays and LIVE CAST:** keep your matches, watch live games.
-- **SWOS 2020 features:** speedruns, challenges, Galore and more.
-- **World 26/27 careers:** nearly 2,400 clubs and over 41,000 players, 211 national teams,
-  91 countries with their real leagues and formats, and every continental club competition
-  in its current format.
-- **And more:** gamepads, two players on one screen, mods, a built-in updater, a real Amiga
-  version for the A1200/A4000 (AGA) from the same source code.
+1. **Download** the Windows package from the [releases page](https://github.com/bomb2777/SWOS-United-Indoor/releases) (under *Assets*) and
+   unpack it into a folder of its own.
+2. You need **your own copy of *Sensible World of Soccer 96/97***: the PC version from
+   [GOG](https://www.gog.com/en/game/sensible_world_of_soccer_9697) is the easiest. The game's
+   graphics, music and teams are not included.
+3. Run **`swosunited-setup.exe`** once: it makes the game data from your copy.
+4. Start **`SWOS.exe`**. If Windows warns about an unknown publisher, click **More info**, then
+   **Run anyway**: the builds are not signed.
 
-## Documentation
+Settings, saves and game data are in `Documents\SWOSU-Indoor`.
 
-| | |
-|---|---|
-| [INSTALL.md](INSTALL.md) | Installing and setting up, step by step |
-| [docs/PLAYING.md](docs/PLAYING.md) | Keys, gamepads, two players, arcade mode |
-| [docs/SETTINGS.md](docs/SETTINGS.md) | `SWOS.ini`, the command line, display and CRT options, where saves go |
-| [docs/BUILDING.md](docs/BUILDING.md) | Building from source, for every platform |
-| [docs/DEVELOPERS.md](docs/DEVELOPERS.md) | How the code is laid out, and where it came from |
-| [docs/INDEX.md](docs/INDEX.md) | Every other document (netplay, replays, formats, the Amiga, ...) |
+## Play
+
+- **Offline:** PRACTICE -> FRIENDLY MATCH. INDOOR is already on LINOLEUM; click it for another
+  floor, or OFF for an outdoor friendly.
+- **Online:** [register](https://swos.swosunited.com/register) an account, then MULTIPLAYER and
+  log in. The lobby starts in the hall; the host picks the floor under PITCH TYPE.
+- **Ranked** is played in the hall only. A match appears in the ranking about five minutes after
+  a player has left the lobby.
+
+Both players need the **same version**, and you only meet players of these test builds, not
+SWOS United's.
 
 ## Found a bug?
 
-**Please report it: [github.com/SWOS-United/SWOS-United/issues](https://github.com/SWOS-United/SWOS-United/issues)**,
-or on the [Discord](https://discord.gg/jFsBSSw). Every report helps, however small. Say
-which version you have (the bottom line of the main menu), what you did and what happened,
-and attach your `SWOS.log` (where it is: [INSTALL.md](INSTALL.md#if-something-goes-wrong)).
-A screenshot or your save helps too.
+INDOOR's bugs: [this fork's issues](https://github.com/bomb2777/SWOS-United-Indoor/issues). Please attach `SWOS.log` from
+`Documents\SWOSU-Indoor` and say when it happened. Anything that also happens in SWOS United
+belongs [there](https://github.com/SWOS-United/SWOS-United/issues).
 
-## Contributing
+## For developers
 
-Pull requests are welcome -- small and focused, please, and a big change discussed in an issue
-first. AI-assisted work too, if you understand and have tested every line. See
-[CONTRIBUTING.md](CONTRIBUTING.md).
-
-## Where it comes from
-
-SWOS United is its own game, built on **[OpenSWOS](https://github.com/benbaker76/OpenSWOS)**,
-Ben Baker's C port of the Amiga *Sensible World of Soccer*, with SWOS 2020's online play,
-menus and features brought in. Its online play, servers and accounts are its own: SWOS
-United and OpenSWOS players do not meet online. Please report SWOS United's bugs here, not to
-OpenSWOS.
+- Branch `indoor`, on top of SWOS United's `main`. How INDOOR works: [docs/INDOOR.md](docs/INDOOR.md).
+  Building: [docs/BUILDING.md](docs/BUILDING.md).
+- The commits called **TEST BUILDS** (name, server, player folder, this README) are this fork's alone
+  and not meant for SWOS United.
 
 ## License
 
@@ -138,6 +120,11 @@ If you enjoy SWOS United and want to support its development:
 - PayPal: <https://paypal.me/playaveli>
 
 ## Credits
+
+**INDOOR** -- bomb2777, with testing and feedback from Pelorojo and ElMichaJ. Inspired by the indoor
+mode of *FIFA: Road to World Cup 98*.
+
+**SWOS United**, **OpenSWOS** and the original game -- everything this fork stands on:
 
 ```
 Sensible World of Soccer
