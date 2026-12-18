@@ -63,7 +63,7 @@ enum {
     RECORD_HOLD_MAX  = 8 << 20,     /* bytes waiting for a recorder before it is dropped */
     RECORD_BATCH     = 32,          /* frames per RECORD_FRAMES: about half a second */
     RECORD_END_WAIT  = 1000,        /* ms the end of a match may spend on the tail */
-    RECORD_PORT      = 19602,       /* MM_DEFAULT_PORT: the recorder is the matchmaker */
+    RECORD_PORT      = PROJECT_MM_PORT,     /* MM_DEFAULT_PORT: the recorder is the matchmaker */
 };
 
 static struct {

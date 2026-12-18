@@ -36,6 +36,8 @@
 #include "tweaks.h"   /* [tweaks] */
 #include "swos_settings.h"
 #include "project_identity.h"
+#define PORT_TEXT_(p) #p
+#define PORT_TEXT(p)  PORT_TEXT_(p)
 #include "swos_io.h"   /* swos_save_commit — Switch save durability */
 #include "ini.h"
 #include "dos_mode.h"   /* GAMEPLAY_*: [gameplay] style */
@@ -981,7 +983,7 @@ static int settings_build(const PlatformInitOptions *opts, IniEntry *items, char
     }
     SETTING(n) = (IniEntry){ "netplay", "matchmaker",
         "; matchmaker: the server MULTIPLAYER logs in to, as \"host\" or \"host:port\"\n"
-        "; (default port 19602). Empty means the public server, " PROJECT_MM_HOST ". You can type it\n"
+        "; (default port " PORT_TEXT(PROJECT_MM_PORT) "). Empty means the public server, " PROJECT_MM_HOST ". You can type it\n"
         "; on the login screen instead -- it is saved back here.",
         opts->matchmaker };
     SETTING(n) = (IniEntry){ "netplay", "name",
