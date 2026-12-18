@@ -47,6 +47,7 @@ edit its values, so the file never conflicts:
 | `PROJECT_GGPO_GAME` | openswos | GGPO-X's session name |
 | `PROJECT_TEAM_FORMAT` | openswos-team | a custom team file's `format` |
 | `PROJECT_MM_HOST` | online.openswos.net | the public matchmaking server, recorder and team check |
+| `PROJECT_MM_PORT` | 19602 | its port, UDP and TCP |
 | `PROJECT_USER_DIR`, `PROJECT_USER_DOT_DIR` | SWOS, .swos | the player's folder: saves, SWOS.ini, the assets (game and setup agree) |
 | `PROJECT_HIDE_SWOS2020_EXTRAS` | 1 | hides SWOS 2020's online-menu entries for features OpenSWOS will not have (NEWS, the chat and commentary rows, JOIN DISCORD, ...); 0 keeps them for a fork that builds them |
 | `PROJECT_STATIC_MODS` | "" (none) | canonical mods that are part of the fork's game: always on, never listed in OPTIONS -> MODS or the setup's Mods screen (docs/MODS.md §14). Slugs, comma- or space-separated |
