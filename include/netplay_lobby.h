@@ -72,7 +72,8 @@ typedef struct {
 
 typedef struct {
     uint16_t gameLength;            /* _gameLength: 0..3 = 3, 5, 7, 10 minutes */
-    uint16_t pitchType;             /* _friendlyPitchType: 0..6, or 0xFFFF for random */
+    uint16_t pitchType;             /* _friendlyPitchType: 0..6, or 0xFFFF for random, or
+                                     * LOBBY_PITCH_INDOOR + an INDOOR floor */
     uint16_t minSubs, maxSubs;      /* 0..5, min <= max, min >= 1 when max > 0 */
     /* A cup tie, SWOS 2020's CUP row: */
     uint16_t legs;                  /* 0 a friendly (a draw stands), 1 or 2 legs */
@@ -90,6 +91,12 @@ typedef struct {
 } LobbyRules;
 
 enum { LOBBY_TIE_ET_PEN = 1, LOBBY_TIE_PEN_ONLY = 2 };
+/* INDOOR: PITCH TYPE's indoor values, one per floor (include/indoor.h): the match
+ * is played in the hall on that floor (docs/INDOOR.md phase 6). In the pitch-type word so
+ * the rules' wire format stays as it was. */
+enum { LOBBY_PITCH_INDOOR = 0x0100 };
+/* ... plus this bit: the hall without the keeper's halfway rule (LINOLEUM NO HALF). */
+enum { LOBBY_PITCH_NO_HALF = 0x0080 };
 enum { LOBBY_MODE_FRIENDLY = 0, LOBBY_MODE_LEAGUE = 1, LOBBY_MODE_RANKED = 2 };
 
 typedef enum {
@@ -137,6 +144,12 @@ void               NetplayLobby_SetKit(const TeamFile *kits, int32_t chosen);
 void               NetplayLobby_SetKitsHook(int32_t (*kitsForMe)(uint8_t myKit[5]));
 int32_t            NetplayLobby_KitRule(void);
 void               NetplayLobby_SetTactic(int32_t tactic);
+/* INDOOR: the side as the team screen arranged it (kept in its indoor
+ * line-up); make this player's indoor line-up now if the host's floor wants one; the
+ * host's floor (INDOOR_OFF outdoors). */
+void               NetplayLobby_SetArrangedTeam(const TeamFileEx *team);
+void               NetplayLobby_IndoorLineUp(void);
+int16_t            NetplayLobby_IndoorFloor(void);
 void               NetplayLobby_SetReady(int32_t ready);
 /* The second leg of a two-legged tie is next (or being played): each player's team stands, and
  * what the first did to it comes along -- a player sent off, an injury (netplay_lobby.c). */

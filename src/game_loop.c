@@ -17,6 +17,7 @@
 #include "display.h"
 #include "deterministic.h"
 #include "replay_test.h"
+#include "indoor.h"           /* INDOOR: players 6-11 parked every frame */
 
 /* ---- Extern globals (data section, exported from asm/Data.c) ---- */
 extern uint16_t _gameCanceled;
@@ -861,9 +862,11 @@ GameFrameResult GameLoop_Frame(void)
     { extern void ModMatch_Frame(void); ModMatch_Frame(); }   /* (the mods: include/mod_api.h) */
     /* nullsub_8 — no-op */
     RASTER(RASTER_SIM);
+    Indoor_ParkPlayers();       /* INDOOR: players 6-11 stay parked (no-op outdoors) */
     UpdateAndApplyTeamControls();
     UpdateBall();
     MovePlayers();
+    Indoor_KeepPlayersInside(); /* INDOOR: the court's walls (no-op outdoors) */
     UpdateReferee();
     InjuryUpdateTickGuard();
     UpdateCornerFlagSprite();
@@ -893,8 +896,10 @@ GameFrameResult GameLoop_Frame(void)
 #endif
     RASTER(RASTER_CROWD);
     DrawAnimatedPatterns();   /* also ticks _showFansCounter / goal-celebration state */
+    Indoor_DrawGlassBehind();   /* INDOOR: the top wall, behind the players (PC) */
     RASTER(RASTER_SPRITES);
     DrawSprites();
+    Indoor_DrawGlassFront();    /* INDOOR: the bottom wall, in front of them (PC) */
 #ifdef SWOS_SDL_BUILD
     { extern void ReplayRec_CaptureSprites(void); ReplayRec_CaptureSprites(); }
 #endif
@@ -1080,10 +1085,11 @@ static void game_loop_body(void)
     d2 = 313;
     if (_trainingGame == 0) {
         uint16_t r = Rand();
+        /* INDOOR: the hall's ends (indoor.h INDOOR_VIEW_*), not the stadium's */
         if (r & 1)
-            d2 = SIM_CAMERA_MAX_Y;   /* bottom end: 592 at 272 lines */
+            d2 = INDOOR_OR(SIM_CAMERA_MAX_Y, (int16_t)(INDOOR_VIEW_BOTTOM - _sim_view_height));   /* bottom end: 592 at 272 lines */
         else
-            d2 = 16;                 /* top end: the same in both */
+            d2 = INDOOR_OR(16, INDOOR_VIEW_TOP);    /* top end: the same in both */
         {   /* a mod's match that starts at the top goal (SWOS 2020's shoot-out: its GameLoop_130
              * sets D0 = 0 after the Rand, which is still drawn) */
             extern int32_t ModMatch_CameraTop(void);
@@ -1374,6 +1380,9 @@ KeepStatisticsOnScreen(void)
 void __attribute__((used, externally_visible))
 ViewHighLightsMain(TeamGame *leftTeam, TeamGame *rightTeam)
 {
+#ifdef SWOS_SDL_BUILD
+    { extern void ReplayV2_UseRecordedIndoor(void); ReplayV2_UseRecordedIndoor(); }  /* INDOOR */
+#endif
     CopyTeamsAndHeader();
     InitGameSaveTeams(leftTeam, rightTeam);
     /* The recorded pitch's colours. In SWOS2.s InitGameSaveTeams ends in `bra.w *+4`

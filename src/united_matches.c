@@ -45,6 +45,7 @@
 #include <SDL.h>
 
 #include "dos_graphics.h"
+#include "indoor.h"             /* INDOOR: the hall's floors */
 #include "dos_mode.h"           /* the gameplay style: which ranking a game is for */
 #include "https_client.h"
 #include "menu_load_json.h"
@@ -150,7 +151,7 @@ static void later_due(uint32_t now)
 /* ---- what the site said ---- */
 
 typedef struct {
-    int32_t have, failed, srnAmiga, srnPC, srnXbla;
+    int32_t have, failed, srnAmiga, srnPC, srnXbla, srnIndoor;
     char    name[24];
     char    country[32];                /* the country of residence or the flag code */
 } Player;
@@ -196,14 +197,30 @@ static int32_t ranking_for_style(int32_t style)
     return Srn_RankingForStyle(style);
 }
 
+/* INDOOR: the lobby's match is played in the hall, whose ranking is one for every style. */
+static int32_t in_hall(void)
+{
+    const LobbyRules *rules = NetplayLobby_Rules();
+    return rules && rules->pitchType != 0xFFFF && rules->pitchType >= LOBBY_PITCH_INDOOR;
+}
+
 static int32_t style_ranking(void)
 {
-    return ranking_for_style(_gGameplayStyle);
+    return ranking_for_style(in_hall() ? SRN_HALL : _gGameplayStyle);
 }
+
+/* The ranking a match that was played counts for. */
+static int32_t result_ranking(const AccountResult *r)
+{
+    return ranking_for_style(r->hall ? SRN_HALL : r->style);
+}
+
+static int32_t  s_srnRanking;           /* the ranking srn_lines spoke of ... */
+static int32_t  s_firstRanking;         /* ... and the one the session made before a kick-off is in */
 
 static int32_t srn_in(const Player *p, int32_t rid)
 {
-    return rid == 13 ? p->srnPC : rid == 8 ? p->srnXbla : p->srnAmiga;
+    return rid == SRN_INDOOR ? p->srnIndoor : rid == 13 ? p->srnPC : rid == 8 ? p->srnXbla : p->srnAmiga;
 }
 
 static int32_t srn_for_style(const Player *p)
@@ -231,7 +248,9 @@ static void parse_ranking(const char *body, uint32_t len, int32_t rid)
             p = &s_peer;
         if (!p)
             continue;
-        if (rid == 13)
+        if (rid == SRN_INDOOR)
+            p->srnIndoor = United_JsonInt(u, "$.rating");
+        else if (rid == 13)
             p->srnPC = United_JsonInt(u, "$.rating");
         else if (rid == 8)
             p->srnXbla = United_JsonInt(u, "$.rating");
@@ -467,7 +486,7 @@ static void job_done(const Job *j, const HttpsReply *r)
                     json_escape(s_peer.name, opp, sizeof opp);
                     snprintf(form, sizeof form,
                              "{\"api_key\":\"%s\",\"ranking_id\":%d,\"opponent_username\":\"%s\",\"leg_count\":1}",
-                             key, (int)ranking_for_style(s_hostResult.style), opp);
+                             key, (int)result_ranking(&s_hostResult), opp);
                     job_add(JOB_N_CREATE, United_NewApiUrl("swos-matches/create", NULL), form, 0);
                 }
                 break;
@@ -703,13 +722,13 @@ static void ask_legs(void)
     job_add(JOB_N_OPEN, United_NewApiUrl("open-matches", NULL), form, 0);
 }
 
-/* The three rankings in full, for this player's SRN and the other's. */
+/* The four rankings in full, for this player's SRN and the other's. */
 static void ask_rankings(void)
 {
-    static const int32_t ids[3] = { 5, 13, 8 };
+    static const int32_t ids[4] = { 5, 13, 8, SRN_INDOOR };
     int32_t i;
     s_rankingsPending = 0;
-    for (i = 0; i < 3; i++) {
+    for (i = 0; i < 4; i++) {
         char query[48];
         snprintf(query, sizeof query, "ranking_id=%d", (int)ids[i]);
         job_add(JOB_RANKING, United_NewApiUrl("rankings/users", query), NULL, (uint32_t)ids[i]);
@@ -739,6 +758,7 @@ static void srn_lines(void)
     if (!s_me.have || !s_peer.have)
         return;
     s_srnTold = 1;
+    s_srnRanking = style_ranking();
     snprintf(line, sizeof line, "SRN OF %s : %d", United_UserName(), (int)srn_for_style(&s_me));
     NetplayLobby_ChatNotice(line);
     snprintf(line, sizeof line, "SRN OF %s : %d", s_peer.name, (int)srn_for_style(&s_peer));
@@ -934,6 +954,61 @@ int32_t Account_KickoffRule(void)
     return l && l->kickoff ? l->kickoff - 1 : -1;
 }
 
+/* The test builds' ranked and league matches are the hall's alone (project_identity.h): they
+ * never reach SWOS United's outdoor rankings. */
+#ifndef PROJECT_INDOOR_RANKED_ONLY
+#define PROJECT_INDOOR_RANKED_ONLY 0
+#endif
+int32_t Account_HallRule(void)
+{
+    const LobbyRules *rules = NetplayLobby_Rules();
+    const OpenLeg *l = current_leg();
+    if (rules->mode == LOBBY_MODE_FRIENDLY)
+        return -1;
+    if (PROJECT_INDOOR_RANKED_ONLY)
+        return 1;
+    if (l)                              /* the competition's: its ranking is the hall's, or it is not */
+        return l->rankingId == SRN_INDOOR;
+    if (rules->mode == LOBBY_MODE_RANKED && s_rankedLegs)
+        return in_hall();               /* (the session is in one ranking: its rematches too) */
+    return -1;
+}
+
+/* The host's lobby, each frame: the floor the match may be played on, and the ranking that goes
+ * with it -- a session made for a kick-off in the other ranking is closed (nothing was played in
+ * it) and made again, the SRNs said again. */
+static void hall_poll(void)
+{
+    const LobbyRules *rules = NetplayLobby_Rules();
+    const int32_t rule = Account_HallRule();
+    if (NetplayLobby_State() != LOBBY_OPEN)
+        return;
+    if (s_host && rule >= 0 && rule != in_hall()) {
+        LobbyRules r = *rules;
+        r.pitchType = rule ? (uint16_t)(LOBBY_PITCH_INDOOR + INDOOR_LINOLEUM) : 0xFFFF;
+        r.minSubs = rule ? 5 : 2;
+        r.maxSubs = 5;
+        NetplayLobby_SetRules(&r);
+        NetplayLobby_ChatNotice(rule ? "THIS MATCH IS PLAYED INDOOR" : "THIS MATCH IS PLAYED OUTDOORS");
+    }
+    if (rules->mode != LOBBY_MODE_RANKED)
+        return;
+    if (s_host && s_firstLeg && !s_rankedLegs && s_firstRanking != style_ranking()) {
+        close_session(s_rankedMatchId);
+        s_firstLeg = 0;
+        s_firstFailed = 0;
+        s_rankedMatchId = s_sessionId = 0;
+        s_rulesMatch = s_rulesLeg = 0;
+        s_haveRules = 1;
+        fprintf(stderr, "[united] the floor changed: the ranked session is made again, in ranking %d\n",
+                (int)style_ranking());
+    }
+    if (s_srnTold && s_srnRanking && s_srnRanking != style_ranking() && !s_rankedLegs) {
+        s_srnTold = 0;
+        srn_lines();
+    }
+}
+
 int32_t Account_PlayerInfo(const char *name, char *country, uint32_t cap, int32_t *srn)
 {
     const Player *p = !name ? NULL : SDL_strcasecmp(name, United_UserName()) == 0 ? &s_me :
@@ -963,7 +1038,7 @@ int32_t Account_JoinAllowed(const char *name)
         return 0;
     }
     /* (RANKED MATCH in XBLA opens a friendly until its ranking is played for: online_menus.c host_in_style) */
-    if (s_choice == LOBBY_MODE_RANKED && _gGameplayStyle != GAMEPLAY_XBLA && !Srn_MayPlay(name, _gGameplayStyle)) {
+    if (s_choice == LOBBY_MODE_RANKED && _gGameplayStyle != GAMEPLAY_XBLA && !Srn_MayPlay(name, Srn_GameStyle(_gGameplayStyle))) {
         static char told[40];               /* (asked each frame the request is there) */
         if (name && strcmp(told, name) != 0) {
             snprintf(told, sizeof told, "%s", name);
@@ -1008,8 +1083,10 @@ void Account_LobbyOpened(int32_t host)
     s_rankedLegs = 0;
     s_sessionId = 0;
     s_lastApplied = s_rankingsAsked = 0;
+    s_srnRanking = s_firstRanking = 0;
     memset(&s_peer, 0, sizeof s_peer);
     memset(&s_me, 0, sizeof s_me);
+    s_me.srnIndoor = s_peer.srnIndoor = UNRANKED;
     s_me.srnAmiga = s_me.srnPC = s_me.srnXbla = s_peer.srnAmiga = s_peer.srnPC = s_peer.srnXbla = UNRANKED;
     ask_limits();
     ask_legs();
@@ -1132,6 +1209,7 @@ static void ask_leg_first(void)
     if (!s_rankedMatchId) {
         snprintf(form, sizeof form, "{\"api_key\":\"%s\",\"ranking_id\":%d,\"opponent_username\":\"%s\",\"leg_count\":1}",
                  key, (int)style_ranking(), opp);
+        s_firstRanking = style_ranking();
         job_add(JOB_N_FIRST_CREATE, United_NewApiUrl("swos-matches/create", NULL), form, 0);
     } else {
         snprintf(form, sizeof form, "{\"api_key\":\"%s\",\"match_id\":%u}", key, (unsigned)s_rankedMatchId);
@@ -1227,6 +1305,7 @@ void Account_LobbyPoll(void)
 {
     const LobbyRules *rules = NetplayLobby_Rules();
     jobs_pump();
+    hall_poll();
     ask_leg_first();
     /* a league / cup leg: a group match plays no cup */
     {
@@ -1323,6 +1402,8 @@ int32_t Account_LobbyCanStart(void)
         /* (the leg made before the kick-off: in the rules, or the site did not make it) */
         if (s_host && s_srnTold && leg_first() && !s_firstFailed && (!s_firstLeg || rules->legId != s_firstLeg))
             return 0;
+        if (s_srnTold && s_srnRanking && s_srnRanking != style_ranking())
+            return 0;                   /* (the floor changed: hall_poll) */
         return s_srnTold;
     }
     if (rules->mode == LOBBY_MODE_LEAGUE) {
@@ -1340,6 +1421,8 @@ int32_t Account_LobbyCanStart(void)
                 return 0;
             }
         }
+        if (current_leg() && (current_leg()->rankingId == SRN_INDOOR) != in_hall())
+            return 0;                   /* (an outdoor competition's match is not played in the hall, nor the other way) */
         return rules->legId != 0 && !done(rules->legId);      /* (a played leg is not played again) */
     }
     return 1;
@@ -1560,7 +1643,7 @@ static void keep_unmade(const AccountResult *r)
         return;
     memset(&o, 0, sizeof o);
     o.kind = r->host ? OUTBOX_TO_MAKE : OUTBOX_TO_FIND;
-    o.rankingId = ranking_for_style(r->style);
+    o.rankingId = result_ranking(r);
     snprintf(o.opponent, sizeof o.opponent, "%s", s_peer.name);
     memcpy(o.mine, r->mine, sizeof o.mine);
     memcpy(o.theirs, r->theirs, sizeof o.theirs);
@@ -1609,7 +1692,7 @@ void Account_MatchPlayed(const AccountResult *r)
         json_escape(s_peer.name, opp, sizeof opp);
         if (!s_rankedMatchId) {
             snprintf(form, sizeof form, "{\"api_key\":\"%s\",\"ranking_id\":%d,\"opponent_username\":\"%s\",\"leg_count\":1}",
-                     key, (int)ranking_for_style(r->style), opp);
+                     key, (int)result_ranking(r), opp);
             job_add(JOB_N_CREATE, United_NewApiUrl("swos-matches/create", NULL), form, 0);
         } else {
             snprintf(form, sizeof form, "{\"api_key\":\"%s\",\"match_id\":%u}", key, (unsigned)s_rankedMatchId);
@@ -2224,6 +2307,7 @@ void        Account_MatchPlayed(const AccountResult *result) { (void)result; }
 void        Account_MatchInfo(AccountMatchInfo *info) { memset(info, 0, sizeof *info); }
 void        UnitedMatches_Register(void)        {}
 int32_t     Account_KickoffRule(void)           { return -1; }
+int32_t     Account_HallRule(void)              { return -1; }
 int32_t     United_MatchListScroll(int32_t down) { (void)down; return 0; }
 
 #endif

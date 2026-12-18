@@ -23,6 +23,7 @@
 #include "endian_helpers.h"
 #include "menu_system.h"
 #include "game_types.h"
+#include "indoor.h"             /* INDOOR: six a side on the line-up screen */
 #ifdef SWOS_SDL_BUILD
 #include "uniform.h"            /* the UNIFORM button (entry 68) */
 #include "custom_team.h"        /* (CUSTOM) where the country would be named */
@@ -517,11 +518,14 @@ void SetUpTacticsButtons(void) {
         e->bgColor = c;
         e->isDisabled = (_showingCpuTeams || _viewingOpponentTeam) ? 1 : 0;
     }
+    if (_gIndoor)
+        Indoor_TacticsButtons(&_menuEntries[38]);
 }
 
 /* ================================================================ */
 __attribute__((used, externally_visible))
 void SetPlayerSurnamesOnSidePitch(void) {
+    Indoor_SidePitchColours();      /* INDOOR: the little pitch a blue court */
     MenuEntry *entry = &_menuEntries[57];
     TeamFileEx *team = _playMatchTeam1Ptr;
     if (_viewingOpponentTeam) team = _playMatchTeam2Ptr;
@@ -585,6 +589,10 @@ void SetPlayerSurnamesOnSidePitch(void) {
         else
             surname = ExtractSurname((uint8_t *)plPf->playerName, 0x400A);
         StringCopy(surname, (uint8_t *)entry->fg);
+        /* INDOOR: only the six who play are on the little pitch. (Outdoors these
+         * entries are never hidden; the menu is unpacked afresh each time it opens.) */
+        if (_gIndoor)
+            entry->isInvisible = (i >= INDOOR_PLAYERS) ? 1 : 0;
     }
 }
 
@@ -796,6 +804,7 @@ void SetVariableButtons(void) {
         _menuEntries[10].isInvisible = 0;
         if (_showingCpuTeams) _menuEntries[10].isInvisible = 1;
         if (_is_A_team) _menuEntries[10].isInvisible = 1;
+        /* (INDOOR: EDIT TACTICS edits the indoor USER A-F since 2026-11-21) */
 
         _menuEntries[7].isInvisible = 0;
         _menuEntries[11].isInvisible = 1;
@@ -1024,9 +1033,10 @@ void PlayMatchMenuSwapPlayers(TeamFileEx *team, int16_t d3, int16_t d4) {
     int skipPrimary = 0;
     if ((uint16_t)d3 < 16 && (uint16_t)d4 < 16) {
         /* Both < 16: skip primary if same group */
-        if ((uint16_t)d3 < 11 && (uint16_t)d4 < 11)
+        uint16_t firstBench = Indoor_FirstBenchSlot();   /* 11; INDOOR 5 */
+        if ((uint16_t)d3 < firstBench && (uint16_t)d4 < firstBench)
             skipPrimary = 1;  /* both starting 11 */
-        else if ((uint16_t)d3 >= 11 && (uint16_t)d4 >= 11)
+        else if ((uint16_t)d3 >= firstBench && (uint16_t)d4 >= firstBench)
             skipPrimary = 1;  /* both bench */
     }
 
@@ -1353,7 +1363,7 @@ void DrawPlayerEntries(MenuEntry *a5) {
                            ? BLUE_TO_PURPLE_11 : BLUE_TO_BLACK_8;
         bgE->bgColor = (bgE->bgColor & 0xFFF0) | c;
         numE->bgColor = (numE->bgColor & 0xFFF0) | c;
-    } else if (d7 < 11) {
+    } else if (d7 < (int16_t)Indoor_FirstBenchSlot()) {     /* 11; INDOOR 5 starters */
         if (!_showingCpuTeams && !_viewingOpponentTeam) {
             uint16_t c = (d7 == 0) ? YELLOW_GREEN_BLACK_14 : BRIGHT_BLUE_TO_BLUE_13;
             bgE->bgColor = (bgE->bgColor & 0xFFF0) | c;
@@ -1377,6 +1387,11 @@ void DrawPlayerEntries(MenuEntry *a5) {
             numE->bgColor = (numE->bgColor & 0xFFF0) | ORANGE_TO_BROWN_12;
         }
     }
+
+    /* INDOOR: the gap between the starters and the bench (2 px, after row 11) comes
+     * after row INDOOR_PLAYERS. Set, not added: this runs on every redraw. */
+    if (_gIndoor && d7 >= INDOOR_PLAYERS && d7 < 11)
+        a5->y = (int16_t)(_menuEntries[13].y + d7 * 9 + 2);
 
     TeamFileEx *team = _playMatchTeam1Ptr;
     if (_viewingOpponentTeam) team = _playMatchTeam2Ptr;
@@ -1414,7 +1429,7 @@ void DrawPlayerEntries(MenuEntry *a5) {
     SetSquadMenuEntryStatusSprite(bgE, (PlayerFile *)player, (uint16_t)_playMatchExcludeFlags);
 
     /* Position change arrows */
-    if (!_viewingOpponentTeam && d4 < 11) {
+    if (!_viewingOpponentTeam && d4 < (int16_t)Indoor_FirstBenchSlot()) {
         uint8_t cur = _playerPositionsArray[d1];
         uint8_t old = _oldPlayerPositionsArray[d1];
         if (cur < old) bgE->fgWord = SPR_CROSS_SMALL;       /* value fell → red cross */

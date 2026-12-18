@@ -5,9 +5,14 @@
 #define UNITED_SRN_H
 
 #include "swos_types.h"
+#include "dos_mode.h"           /* GAMEPLAY_STYLES */
 
-enum { SRN_AMIGA = 5, SRN_XBLA = 8, SRN_PC = 13 };      /* the site's rankings */
-int32_t Srn_RankingForStyle(int32_t style);             /* GAMEPLAY_* */
+enum { SRN_AMIGA = 5, SRN_XBLA = 8, SRN_PC = 13, SRN_INDOOR = 16 };     /* the site's rankings */
+/* INDOOR has one ranking, whatever the style: SRN_HALL stands where a GAMEPLAY_* does. */
+#define SRN_HALL GAMEPLAY_STYLES
+int32_t Srn_RankingForStyle(int32_t style);             /* GAMEPLAY_* or SRN_HALL */
+/* A listed ranked game's: its floor is not in the list, so where lobbies start (PROJECT_INDOOR_DEFAULT). */
+int32_t Srn_GameStyle(int32_t style);
 
 /* How far apart two players may be, and the SRN from which on (both) it does not matter: the
  * site's login_check.php ([SRN_DIFF_LIMIT]), 750 and 1200 until it has answered. */

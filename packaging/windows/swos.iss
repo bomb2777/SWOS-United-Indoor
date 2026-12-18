@@ -246,6 +246,8 @@ Type: filesandordirs; Name: "{app}\mods"
 ; The classic seasons (SEASON START): seasons\<slug>\, from dist\SWOS-United-Seasons.zip.
 Type: filesandordirs; Name: "{app}\seasons"
 Type: filesandordirs; Name: "{app}\originals"
+Type: filesandordirs; Name: "{app}\grafs_indoor"
+Type: filesandordirs; Name: "{app}\sound_indoor"
 Type: filesandordirs; Name: "{app}\setup"
 Type: filesandordirs; Name: "{app}\portmaster"
 ; The game's own updates (src/united_update.c): its list of files, what an update left half

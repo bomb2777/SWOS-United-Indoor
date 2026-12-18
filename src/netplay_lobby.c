@@ -47,6 +47,7 @@
 #include "mod_hooks.h"    /* lobbyKeepsReady */
 #include "netplay_lobby.h"
 #include "world_rules.h"     /* the host's stoppage time */
+#include "indoor.h"         /* INDOOR online: the host's floor (docs/INDOOR.md phase 6) */
 
 #ifdef SWOS_SDL_BUILD
 
@@ -215,6 +216,13 @@ static struct {
     int32_t     peerAnnounced;          /* the bot has said they are here */
 } s_lobby;
 
+static int32_t lobby_indoor(void);
+/* INDOOR: a tactic 5-10 under the host's indoor floor is the player's own (indoor.h). */
+static int32_t lobby_user_indoor(int32_t tactic)
+{
+    return lobby_indoor() && Indoor_IsUserTactic(tactic);
+}
+
 static uint8_t *tactic_slot(int32_t i)
 {
     switch (i) {
@@ -228,6 +236,13 @@ static uint8_t *tactic_slot(int32_t i)
 }
 
 enum { kLegPlayers = 16 };
+/* INDOOR: this player's side in its indoor line-up (indoor_line_up, below). */
+static struct {
+    int32_t arranged;               /* mine() is in its indoor line-up */
+    uint8_t order[16];              /* its outdoor one */
+    int32_t tactic;
+} s_indoorSide;
+
 static LobbyPlayer *mine(void)   { return &s_lobby.players[s_lobby.me - 1]; }
 static LobbyPlayer *theirs(void) { return &s_lobby.players[2 - s_lobby.me]; }
 
@@ -435,7 +450,9 @@ static void clamp_rules(LobbyRules *r)
     r->switches &= NETPLAY_SW_ALL;      /* (an older host's CATCH UP / BALANCE: gone) */
     if (r->gameLength > 3)
         r->gameLength = 0;
-    if (r->pitchType != RANDOM_PITCH && r->pitchType > 6)
+    if (r->pitchType != RANDOM_PITCH && r->pitchType > 6 &&
+        ((r->pitchType & ~LOBBY_PITCH_NO_HALF) < LOBBY_PITCH_INDOOR ||
+         !Indoor_FloorDrawn((int16_t)((r->pitchType & ~LOBBY_PITCH_NO_HALF) - LOBBY_PITCH_INDOOR))))  /* (the floors drawn) */
         r->pitchType = RANDOM_PITCH;
     if (r->maxSubs > 5)
         r->maxSubs = 5;
@@ -508,6 +525,8 @@ static int32_t encode_state(uint8_t *out)
      * is the player's own and may have been edited since. */
     if (p->tactic >= TACTIC_USER_A)
         memcpy(&p->userTactic, tactic_slot(p->tactic - TACTIC_USER_A), TACTIC_BYTES);
+    else if (lobby_user_indoor(p->tactic))      /* INDOOR: its own USER A-F (5-10) */
+        memcpy(&p->userTactic, Indoor_UserTactic(p->tactic), TACTIC_BYTES);
 
     BE_WRITE_U32(q, STATE_MAGIC);                 q += 4;
     BE_WRITE_U16(q, LOBBY_VERSION);               q += 2;
@@ -559,7 +578,8 @@ static int32_t side_differs(const LobbyPlayer *a, const LobbyPlayer *b)
         return 1;
     if (a->hasTeam && memcmp(&a->team, &b->team, sizeof a->team) != 0)
         return 1;
-    if (a->tactic >= TACTIC_USER_A && memcmp(&a->userTactic, &b->userTactic, TACTIC_BYTES) != 0)
+    if ((a->tactic >= TACTIC_USER_A || lobby_user_indoor(a->tactic)) &&
+        memcmp(&a->userTactic, &b->userTactic, TACTIC_BYTES) != 0)
         return 1;
     return 0;
 }
@@ -905,6 +925,11 @@ static void assemble_match(void)
         if (tactic >= TACTIC_USER_A) {
             memcpy(tactic_slot(p), &side->userTactic, TACTIC_BYTES);   /* A, or B */
             tactic = TACTIC_USER_A + p;
+        } else if (lobby_user_indoor(tactic)) {
+            /* INDOOR: carried in USER A or B as well; the team marked with indoor USER A or B,
+             * which Indoor_BeginMatch fills from it on both machines (indoor.h) */
+            memcpy(tactic_slot(p), &side->userTactic, TACTIC_BYTES);
+            tactic = INDOOR_TACTICS + p;
         }
         team.team.teamControls = TEAM_PLAYER_CONTROLLED;
         team.team.tactics      = (uint8_t)tactic;
@@ -943,6 +968,15 @@ static void assemble_match(void)
     _gameLength        = s_lobby.rules.gameLength;
     _pitchTypeOrSeason = 0;
     _friendlyPitchType = s_lobby.rules.pitchType;
+    /* INDOOR: the host's floor, its pitch type in the friendly's place (Indoor_BeginMatch
+     * pins it again at kick-off). The match setup carries the floor to the joiner. */
+    _gIndoorOnlineFloor = INDOOR_OFF;
+    _gIndoorOnlineNoHalf = 0;
+    if (s_lobby.rules.pitchType >= LOBBY_PITCH_INDOOR && s_lobby.rules.pitchType != RANDOM_PITCH) {
+        _gIndoorOnlineFloor = (int16_t)((s_lobby.rules.pitchType & ~LOBBY_PITCH_NO_HALF) - LOBBY_PITCH_INDOOR);
+        _gIndoorOnlineNoHalf = (s_lobby.rules.pitchType & LOBBY_PITCH_NO_HALF) ? 1 : 0;
+        _friendlyPitchType  = (uint16_t)Indoor_PitchTypeForFloor(_gIndoorOnlineFloor);
+    }
     _minSubstitutes    = s_lobby.rules.minSubs;
     _maxSubstitutes    = s_lobby.rules.maxSubs;
     _gameType          = 0;                     /* a friendly */
@@ -1264,6 +1298,7 @@ void NetplayLobby_Begin(int32_t localPlayer, const char *localName)
 {
     free(s_lobby.setup);
     memset(&s_lobby, 0, sizeof s_lobby);
+    memset(&s_indoorSide, 0, sizeof s_indoorSide);
     s_lobby.me    = localPlayer == 2 ? 2 : 1;
     s_lobby.state = LOBBY_OPEN;
     s_lobby.saidNext = 1;
@@ -1465,6 +1500,63 @@ int32_t NetplayLobby_Rematch(const char *notice)
     return 0;
 }
 
+/* ---- INDOOR: each side in its indoor line-up ----
+ *
+ * Under the host's indoor floor (PITCH TYPE LINOLEUM) a side is played in its indoor
+ * line-up: the six who start and their places (Indoor_SortLineUp, the one a friendly makes
+ * before its indoor team screen) and one of the five indoor tactics. Each game makes its
+ * own player's ONCE -- when the floor is chosen, or a team picked under it -- and sends
+ * it; what the player then arranges on the team screen (shown indoors, online_menus.c)
+ * stays, whatever tactic they pick, and the match keeps it (Indoor_BeginMatch online).
+ * Back outdoors, the side's outdoor line-up and tactic come back. */
+/* (s_indoorSide: at the top, beside s_lobby) */
+
+static int32_t lobby_indoor(void)
+{
+    return s_lobby.rules.pitchType != RANDOM_PITCH &&
+           (s_lobby.rules.pitchType & ~LOBBY_PITCH_NO_HALF) >= LOBBY_PITCH_INDOOR &&
+           Indoor_FloorDrawn((int16_t)((s_lobby.rules.pitchType & ~LOBBY_PITCH_NO_HALF) - LOBBY_PITCH_INDOOR));
+}
+
+static void indoor_line_up(void)
+{
+    LobbyPlayer *p = mine();
+    int32_t i;
+
+    if (s_lobby.state != LOBBY_OPEN || !p->hasTeam)
+        return;
+    if (lobby_indoor() && !s_indoorSide.arranged) {
+        for (i = 0; i < 16; i++)
+            s_indoorSide.order[i] = p->team.team.playerNumbers[i];
+        s_indoorSide.tactic = p->tactic;
+        p->team.team.tactics = (uint8_t)(p->tactic < INDOOR_TACTICS ? p->tactic : 0);
+        Indoor_SortLineUp(&p->team);
+        p->tactic = p->team.team.tactics;
+        s_indoorSide.arranged = 1;
+    } else if (!lobby_indoor() && s_indoorSide.arranged) {
+        for (i = 0; i < 16; i++)
+            p->team.team.playerNumbers[i] = s_indoorSide.order[i];
+        p->tactic = s_indoorSide.tactic;
+        p->team.team.tactics = (uint8_t)s_indoorSide.tactic;
+        p->team.team.playerValuesDirty = TEAM_VALUES_DIRTY;
+        s_indoorSide.arranged = 0;
+        fprintf(stderr, "[lobby] outdoors again: %.17s's own line-up back\n", (const char *)p->team.team.teamName);
+    } else {
+        return;
+    }
+    s_lobby.dirty = 1;      /* (the other player's ready drops: our side changed -- side_differs) */
+}
+
+void NetplayLobby_IndoorLineUp(void)
+{
+    indoor_line_up();
+}
+
+int16_t NetplayLobby_IndoorFloor(void)
+{
+    return lobby_indoor() ? (int16_t)((s_lobby.rules.pitchType & ~LOBBY_PITCH_NO_HALF) - LOBBY_PITCH_INDOOR) : INDOOR_OFF;
+}
+
 void NetplayLobby_Poll(void)
 {
     LobbyState st = s_lobby.state;
@@ -1592,6 +1684,7 @@ void NetplayLobby_Poll(void)
             s_lobby.dirty = 1;
         }
     }
+    indoor_line_up();
     if (s_lobby.state == LOBBY_OPEN && s_lobby.dirty)
         send_state();
     if (s_lobby.chatDirty && (s_lobby.state == LOBBY_OPEN || s_lobby.state == LOBBY_STARTING))
@@ -1616,11 +1709,20 @@ int32_t NetplayLobby_BothHave(int32_t feature)
     return (my_features() & feature) == feature && theirs()->known && (theirs()->features & feature) == feature;
 }
 
+/* The side as the team screen left it: under the indoor floor, still its indoor line-up. */
+void NetplayLobby_SetArrangedTeam(const TeamFileEx *team)
+{
+    int32_t arranged = s_indoorSide.arranged;
+    NetplayLobby_SetTeam(team);
+    s_indoorSide.arranged = arranged;
+}
+
 void NetplayLobby_SetTeam(const TeamFileEx *team)
 {
     LobbyPlayer *p = mine();
     if (s_lobby.state != LOBBY_OPEN || !team)
         return;
+    s_indoorSide.arranged = 0;          /* a new team: its indoor line-up is still to make */
     p->team    = *team;
     p->hasTeam = 1;
     /* The team's own formation, as the friendly menu would start it. A team record
@@ -2338,6 +2440,9 @@ void               NetplayLobby_SetKit(const TeamFile *kits, int32_t chosen) { (
 void               NetplayLobby_SetKitsHook(int32_t (*kitsForMe)(uint8_t myKit[5])) { (void)kitsForMe; }
 int32_t            NetplayLobby_KitRule(void) { return 0; }
 int32_t            NetplayLobby_IsOpen(void) { return 0; }
+void               NetplayLobby_SetArrangedTeam(const TeamFileEx *team) { (void)team; }
+void               NetplayLobby_IndoorLineUp(void) {}
+int16_t            NetplayLobby_IndoorFloor(void) { return INDOOR_OFF; }
 void               NetplayLobby_SetTactic(int32_t tactic) { (void)tactic; }
 void               NetplayLobby_SetReady(int32_t ready) { (void)ready; }
 void               NetplayLobby_SetActivity(int32_t activity) { (void)activity; }

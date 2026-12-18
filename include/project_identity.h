@@ -240,4 +240,8 @@
  * menus (F5 switches it while the game runs). Both OpenSWOS and SWOS United: 1 (the owner, 2026-11-09). */
 #define PROJECT_MENU_LOOK_AMIGA 1
 
+/* INDOOR (docs/INDOOR.md), six a side in a hall: 1 starts the first FRIENDLY of a run and an online
+ * lobby in the hall (LINOLEUM), 0 outdoors as always -- INDOOR is then one click away. */
+#define PROJECT_INDOOR_DEFAULT  0
+
 #endif /* PROJECT_IDENTITY_H */

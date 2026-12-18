@@ -28,6 +28,7 @@
 #include "custom_team.h"
 #include "world.h"
 #include "endian_helpers.h"
+#include "indoor.h"          /* INDOOR: never a long bench indoors (match_bench) */
 
 #include <string.h>
 #ifdef SWOS_SDL_BUILD
@@ -180,8 +181,9 @@ static int32_t match_bench(const TeamFile *t1, const TeamFile *t2, uint8_t *et)
 #endif
     *et = 0;
     /* (netplay plays the game's bench of 5, always: Playa, 2026-11-14 -- the lobby's pre-match
-     *  screens, the live match, its resim) */
-    if (!world_benches() || _trainingGame || NetplayMatch_Enabled())
+     *  screens, the live match, its resim; and INDOOR's bench is its own -- the game's 16 places,
+     *  10 of them on the bench, indoor.h) */
+    if (!world_benches() || _trainingGame || NetplayMatch_Enabled() || _gIndoor)
         return 0;
 #ifdef SWOS_NETPLAY
     if (NetplayLobby_IsOpen())
