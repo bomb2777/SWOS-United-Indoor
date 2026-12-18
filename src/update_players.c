@@ -23,6 +23,7 @@ extern int16_t _gsThrowInHideResult; /* GS_55_50 throw-in UI gate — dos_gamepl
 #include "panic.h"
 #include "sfx_crowd.h"
 #include "highlight.h"
+#include "indoor.h"           /* INDOOR: the restart roles of a five-a-side team */
 
 /* ==================================================================
  * Chunk 55 — UpdatePlayers (~2,690 lines asm → C)
@@ -285,18 +286,20 @@ void UpdatePlayers(TeamGeneralInfo *team) {
     _ballInLowerPenaltyArea = 0;
     _ballInGoalkeeperArea = 0;
 
-    if (ballX >= 193 && ballX <= 478 && ballY >= 129 && ballY <= 769) {
-        if (ballY <= 216) {
+    /* INDOOR (indoor.h): the penalty area scaled onto the court, the goal area's depth
+     * shifted with the goal; its width (inside the court) as it is. */
+    if (ballX >= INDOOR_X(193) && ballX <= INDOOR_X(478) && ballY >= INDOOR_Y(129) && ballY <= INDOOR_Y(769)) {
+        if (ballY <= INDOOR_Y(216)) {
             _ballInUpperPenaltyArea = 1;
             goto check_gk_area;
-        } else if (ballY >= 682) {
+        } else if (ballY >= INDOOR_Y(682)) {
             _ballInLowerPenaltyArea = 1;
             goto check_gk_area;
         }
         goto not_in_penalty;
     check_gk_area:
         if (ballX >= 273 && ballX <= 398) {
-            if (ballY <= 158 || ballY >= 740)
+            if (ballY <= INDOOR_GY(158) || ballY >= INDOOR_GY(740))
                 _ballInGoalkeeperArea = 1;
         }
     }
@@ -524,10 +527,10 @@ not_in_penalty:
             int16_t ngy = _ballNextYGroundY;
 
             if (team == &_bottomTeamData) {
-                if (ngy < 682 || ngy > 761 || ngx < 193 || ngx > 478)
+                if (ngy < INDOOR_Y(682) || ngy > INDOOR_GY(761) || ngx < INDOOR_X(193) || ngx > INDOOR_X(478))
                     goto ball_standing_in_goalkeeper_area;
             } else {
-                if (ngy < 137 || ngy > 216 || ngx < 193 || ngx > 478)
+                if (ngy < INDOOR_GY(137) || ngy > INDOOR_Y(216) || ngx < INDOOR_X(193) || ngx > INDOOR_X(478))
                     goto ball_standing_in_goalkeeper_area;
             }
 
@@ -594,14 +597,14 @@ not_in_penalty:
 
     compute_dest_y_from_ball:
         if (ball->y.s.i >= 449) {
-            int16_t d = 769 - ball->y.s.i;
+            int16_t d = INDOOR_GY(769) - ball->y.s.i;
             d >>= 1;
             d += ball->y.s.i;
             player->destY = d;
         } else {
-            int16_t d = ball->y.s.i - 129;
+            int16_t d = ball->y.s.i - INDOOR_GY(129);
             d >>= 1;
-            d += 129;
+            d += INDOOR_GY(129);
             player->destY = d;
         }
         {
@@ -673,14 +676,14 @@ not_in_penalty:
             player->destX = dx;
         }
         if (ball->y.s.i >= 449) {
-            int16_t d = 769 - ball->y.s.i;
+            int16_t d = INDOOR_GY(769) - ball->y.s.i;
             d >>= 1;
             d += ball->y.s.i;
             player->destY = d;
         } else {
-            int16_t d = ball->y.s.i - 129;
+            int16_t d = ball->y.s.i - INDOOR_GY(129);
             d >>= 1;
-            d += 129;
+            d += INDOOR_GY(129);
             player->destY = d;
         }
         {
@@ -965,10 +968,10 @@ not_in_penalty:
         GoalkeeperClaimedTheBall(player, ball, team);
 
     clamp_keeper_y_min:
-        if (player->destY < 129)
-            player->destY = 129;
-        if (player->destY > 769)
-            player->destY = 769;
+        if (player->destY < INDOOR_GY(129))
+            player->destY = INDOOR_GY(129);
+        if (player->destY > INDOOR_GY(769))
+            player->destY = INDOOR_GY(769);
         goto finalize;
 
     return_last_player_block:
@@ -1589,6 +1592,7 @@ not_in_penalty:
             ball->z.s.i = 0;
             DoPass(player, team);
             team->lastHeadingTacklingPlayer = player;
+            Indoor_KeeperReleased(player, team);    /* INDOOR: a throw out of his hands */
 
             if (_gameStatePl != ST_GAME_IN_PROGRESS) {
                 ThrowInDeadProc();
@@ -1643,6 +1647,7 @@ not_in_penalty:
             _playerHadBall = 0;
             PlayerKickingBall(player, team);
             team->lastHeadingTacklingPlayer = player;
+            Indoor_KeeperReleased(player, team);    /* INDOOR: a kick out of his hands */
 
             if (_gameStatePl != ST_GAME_IN_PROGRESS) {
                 ThrowInDeadProc();
@@ -1964,10 +1969,10 @@ not_in_penalty:
         }
 
         /* tackle_out_of_pitch_slow_near_goalmouth */
-        if (player->x.s.i < 73 || player->x.s.i > 598)
+        if (player->x.s.i < INDOOR_X(73) || player->x.s.i > INDOOR_X(598))
             goto tackle_edge_slowdown;
 
-        if (player->y.s.i < 129 || player->y.s.i > 769) {
+        if (player->y.s.i < INDOOR_GY(129) || player->y.s.i > INDOOR_GY(769)) {
             /* Out of pitch by Y */
             if (player->x.s.i >= 275 && player->x.s.i <= 396) {
                 /* Near goal — heavy slowdown. FOUR shifts, so /16: the Amiga
@@ -2097,9 +2102,9 @@ not_in_penalty:
         }
 
         /* heading_boundary_checks */
-        if (player->x.s.i < 73 || player->x.s.i > 598)
+        if (player->x.s.i < INDOOR_X(73) || player->x.s.i > INDOOR_X(598))
             goto heading_oob_slowdown;
-        if (player->y.s.i < 132 || player->y.s.i > 766) {
+        if (player->y.s.i < INDOOR_GY(132) || player->y.s.i > INDOOR_GY(766)) {
             /* Near goalmouth check */
             if (player->x.s.i >= 296 && player->x.s.i <= 375) {
                 if (player->x.s.i >= 305 && player->x.s.i <= 366) {
@@ -2111,7 +2116,7 @@ not_in_penalty:
                 goto heading_reset_to_idle;
             }
         heading_goal_line_band_checks:
-            if (player->y.s.i >= 129 && player->y.s.i <= 769)
+            if (player->y.s.i >= INDOOR_GY(129) && player->y.s.i <= INDOOR_GY(769))
                 goto jump_header_try_execute;
             if (player->x.s.i >= 0x122 && player->x.s.i <= 0x17D) {
                 player->speed = 0;
@@ -2212,10 +2217,10 @@ not_in_penalty:
         /* Note: asm uses raw offsets $1E/$22 = sprite offsets 30/34 = x.s.i/y.s.i */
         {
             int16_t rx = player->x.s.i;
-            if (rx < 81 || rx > 590)
+            if (rx < INDOOR_X(81) || rx > INDOOR_X(590))
                 goto clear_pass_state_oob;
             int16_t ry = player->y.s.i;
-            if (ry < 129 || ry > 769)
+            if (ry < INDOOR_Y(129) || ry > INDOOR_Y(769))
                 goto clear_pass_state_oob;
             goto pass_assist_entry_checks;
         }
@@ -2516,7 +2521,7 @@ not_in_penalty:
 
         /* booking_process_entry */
         if (player == _bookedPlayer) {
-            int16_t bx = _foulXCoordinate + 21;
+            int16_t bx = _foulXCoordinate + 21 * Indoor_BookingSide();   /* INDOOR: - 21 by the right glass */
             int16_t by = _foulYCoordinate;
             if (bx != player->x.s.i || by != player->y.s.i) {
                 player->destX = bx;
@@ -2666,7 +2671,24 @@ not_in_penalty:
 
                 /* Free kick spacing for defenders */
                 freeKickDestX_local = 0;
-                if (team != _lastTeamPlayedBeforeBreak &&
+                /* INDOOR: a wall of two, the back pair (ordinals 2 and 3), for every free
+                 * kick against them, on the line from the ball to their goal's middle
+                 * (Indoor_WallSpot; phase 5.4 -- the outdoor tables' places, made for the
+                 * big pitch, stood it beside the line); one alone when the other is off. */
+                if (_gIndoor &&
+                    team != _lastTeamPlayedBeforeBreak &&
+                    gs >= ST_FREE_KICK_LEFT1 && gs <= ST_FREE_KICK_RIGHT3 &&
+                    (player->playerOrdinal == 2 || player->playerOrdinal == 3)) {
+                    Sprite *second = team->spritesTable[1];     /* ordinal 2 */
+                    Sprite *third = team->spritesTable[2];      /* ordinal 3 */
+                    int16_t inWall = (int16_t)((second->cards >= 0) + (third->cards >= 0));
+                    int16_t slot = (int16_t)(player->playerOrdinal == 3 && second->cards >= 0);
+                    Indoor_WallSpot(ballX, ballY, team == &_topTeamData ? INDOOR_TOP : INDOOR_BOTTOM,
+                                    slot, inWall, &player->destX, &player->destY);
+                    goto finalize;
+                }
+                if (!_gIndoor &&        /* the wall counts on ordinals 2-5; indoors it is above */
+                    team != _lastTeamPlayedBeforeBreak &&
                     gs >= ST_FREE_KICK_LEFT1 && gs <= ST_FREE_KICK_RIGHT3 &&
                     gs != ST_FREE_KICK_LEFT1 && gs != ST_FREE_KICK_RIGHT3) {
                     if (player->playerOrdinal >= 2 && player->playerOrdinal <= 5) {
@@ -2700,7 +2722,7 @@ not_in_penalty:
                     }
                 }
 
-                ordinal = player->playerOrdinal;
+                ordinal = Indoor_RestartOrdinal(player->playerOrdinal);
 
             index_restart:
                 {
@@ -2715,6 +2737,7 @@ not_in_penalty:
                         if (team == &_topTeamData) {
                             dx = positions[idx];
                             dy = positions[idx + 1];
+                            Indoor_KickOffPlace(gs, team == _lastTeamPlayedBeforeBreak, player->playerOrdinal, &dx, &dy);
                             if (dx <= -1000) {
                                 dx += 1000;
                                 dx += freeKickDestX_local;
@@ -2723,8 +2746,8 @@ not_in_penalty:
                                 dx += freeKickDestX_local;
                             } else {
                                 dx += 5;
-                                player->destX = dx + 81;
-                                player->destY = dy + 129;
+                                player->destX = INDOOR_X(dx + 81);     /* INDOOR: onto the court */
+                                player->destY = INDOOR_Y(dy + 129);
                                 goto finalize;
                             }
                             dx += ballX;
@@ -2732,6 +2755,7 @@ not_in_penalty:
                         } else {
                             dx = positions[idx];
                             dy = positions[idx + 1];
+                            Indoor_KickOffPlace(gs, team == _lastTeamPlayedBeforeBreak, player->playerOrdinal, &dx, &dy);
                             if (dx <= -1000) {
                                 dx += 1000;
                                 dx = -dx;
@@ -2745,8 +2769,8 @@ not_in_penalty:
                             } else {
                                 dx = 509 - dx - 5;
                                 dy = 640 - dy;
-                                player->destX = dx + 81;
-                                player->destY = dy + 129;
+                                player->destX = INDOOR_X(dx + 81);     /* INDOOR: onto the court */
+                                player->destY = INDOOR_Y(dy + 129);
                                 goto finalize;
                             }
                             dx += ballX;
@@ -2769,14 +2793,17 @@ not_in_penalty:
             int32_t dx = (int32_t)(player->destX - _foulXCoordinate);
             int32_t dy = (int32_t)(player->destY - _foulYCoordinate);
             int32_t dist = dx * dx + dy * dy;
-            if (dist > 4225)
+            /* 65 px (9 m); INDOOR 32 px, futsal's 5 m (a scaled 65 would be 3 m) */
+            int32_t keep = _gIndoor ? INDOOR_FREE_KICK_DISTANCE : 65;
+            if (dist > keep * keep)
                 goto finalize;
             {
                 int16_t fx = _foulXCoordinate;
+                int16_t step = _gIndoor ? INDOOR_FREE_KICK_STEP : 70;
                 if (fx >= 336)
-                    fx -= 70;
+                    fx -= step;
                 else
-                    fx += 70;
+                    fx += step;
                 player->destX = fx;
             }
         }
@@ -2790,6 +2817,9 @@ not_in_penalty:
         player->destY = player->y.s.i;
 
     finalize:
+        Indoor_FreeKickSpread(player, team);     /* INDOOR: forwards out wide at a free kick */
+        Indoor_FreeKickDefence(player, team);    /* INDOOR: the defenders behind the ball */
+        Indoor_KeeperOptions(player, team);      /* INDOOR: two come back for the keeper's ball */
         /* UpdatePlayerSpeed */
         UpdatePlayerSpeed(player, team);
 

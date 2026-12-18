@@ -274,6 +274,10 @@ rebase), `git cherry-pick <commit>` one fix, or nothing at all. `upstream` is fe
 - `.gitmodules` lists it beside OpenSWOS's submodules: a merge that brings a new upstream
   submodule keeps both entries.
 
+- **INDOOR** (`src/indoor.c`, docs/INDOOR.md): a friendly six a side in a hall with glass walls, off
+  line, online and ranked (ranking 16). **Match code tests `_gIndoor` and nothing else, and with it
+  0 a match plays as without INDOOR.**
+
 ## Its identity (2026-10-31)
 
 `include/project_identity.h`: SWOS United, tag `SWOS_UNITED` / GGPO session `swos_united` (not

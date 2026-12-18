@@ -845,6 +845,7 @@ static int menu_mp3_start(void)
         s_said = plays;
     return plays != NULL;
 }
+static int16_t s_noRamp;    /* SwitchMenuMusic: start at full volume, no 32-frame wait */
 #endif
 
 __attribute__((used, externally_visible))
@@ -877,6 +878,11 @@ void TryPlayMusic(void)
         extern int AudioSDL_StreamStart(const char *name, int loop);
         extern int AudioSDL_ModStart(const char *rel);
         extern const char *Moon_MenuMusic(void);
+        extern int32_t Indoor_MenuMusic(void);
+        if (Indoor_MenuMusic() && AudioSDL_StreamStart("sound_indoor/menu.mp3", 1) == 0) {
+            /* INDOOR chosen on the FRIENDLY screen: the hall's own music, whatever MENU MUSIC says */
+            fprintf(stderr, "[indoor] menu music: sound_indoor/menu.mp3\n");
+        } else
         if (Moon_MenuMusic() && AudioSDL_ModStart(Moon_MenuMusic()) == 0) {
             /* MOON (src/moon_world.c): the Moon demo's own menu music, whatever MENU MUSIC says */
             fprintf(stderr, "[music] menu music: %s (MOON's)\n", Moon_MenuMusic());
@@ -903,7 +909,7 @@ void TryPlayMusic(void)
     AudioSetChannelVolume(0xFFFF, 0);
     _audioActive = 1;
 
-    for (vol = 0; vol <= 0x3E; vol += 2) {   /* SDL: ramp to full (0x40) — see loader_intro.c */
+    for (vol = s_noRamp ? 0x40 : 0; vol <= 0x3E; vol += 2) {   /* SDL: ramp to full (0x40) — see loader_intro.c */
         AudioSetChannelVolume(0xFFFF, vol);
         WaitForVSync();
     }
@@ -1086,6 +1092,25 @@ void StopMusicInBackground(void)
     AudioSDL_FadeOutSong(72);
     _audioActive = 0;
     _audioBankLoaded = 0;   /* next TryPlayMusic will re-load the song */
+}
+#endif
+
+#ifdef SWOS_SDL_BUILD
+/* INDOOR (this fork's): the menus moved between the hall's music and the game's own
+ * (Indoor_MenuMusicFrame), so cut the song playing and start the right one (TryPlayMusic
+ * picks it). At full volume at once: TryPlayMusic's fade-in waits 32 frames, and each wait
+ * swaps the screen's two buffers -- during a menu change they hold different menus, which
+ * flickered. Nothing when no menu music plays (OPTIONS -> MENU MUSIC off). */
+void SwitchMenuMusic(void)
+{
+    if (_audioActive == 0)
+        return;
+    AudioSDL_StopSong();
+    _audioActive = 0;
+    _audioBankLoaded = 0;
+    s_noRamp = 1;
+    TryPlayMusic();
+    s_noRamp = 0;
 }
 #endif
 

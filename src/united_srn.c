@@ -21,7 +21,12 @@
 
 int32_t Srn_RankingForStyle(int32_t style)
 {
-    return style == GAMEPLAY_DOS ? SRN_PC : style == GAMEPLAY_XBLA ? SRN_XBLA : SRN_AMIGA;
+    return style == SRN_HALL ? SRN_INDOOR : style == GAMEPLAY_DOS ? SRN_PC : style == GAMEPLAY_XBLA ? SRN_XBLA : SRN_AMIGA;
+}
+
+int32_t Srn_GameStyle(int32_t style)
+{
+    return PROJECT_INDOOR_DEFAULT ? SRN_HALL : style;
 }
 
 #if PROJECT_ACCOUNTS && defined(SWOS_HTTPS) && defined(SWOS_NETPLAY)
@@ -50,7 +55,7 @@ typedef struct {
     int32_t  wantCount;
 } Ranking;
 
-static Ranking s_rankings[GAMEPLAY_STYLES];
+static Ranking s_rankings[GAMEPLAY_STYLES + 1];      /* (the last: SRN_HALL) */
 static int32_t s_apart = 750, s_free = 1200, s_haveLimits;
 
 static struct {
@@ -215,7 +220,7 @@ void Srn_Frame(uint32_t styles)
     }
     if (!United_UserName()[0])
         return;
-    for (i = 0; i < GAMEPLAY_STYLES; i++) {     /* (whoever the last answer was about is in question no more) */
+    for (i = 0; i <= SRN_HALL; i++) {           /* (whoever the last answer was about is in question no more) */
         r = &s_rankings[i];
         for (k = n = 0; k < r->wantCount; k++) {
             const Rated *e = entry_of(r, r->want[k]);
@@ -228,11 +233,11 @@ void Srn_Frame(uint32_t styles)
         r->wantCount = n;
     }
     n = 0;
-    for (i = 0; i < GAMEPLAY_STYLES; i++)
+    for (i = 0; i <= SRN_HALL; i++)
         if ((styles >> i & 1) && s_rankings[i].wantCount &&
             (!s_rankings[i].due || (int32_t)(now - s_rankings[i].due) >= 0))
             break;
-    if (i == GAMEPLAY_STYLES)
+    if (i > SRN_HALL)
         return;
     r = &s_rankings[i];
     r->due = (now + RETRY_MS) | 1;      /* (the next not before: a site that fails is not asked each frame) */
@@ -281,7 +286,7 @@ int32_t Srn_MayPlay(const char *name, int32_t style)
 {
     Ranking *r;
     int32_t mine, theirs, known;
-    if (style < 0 || style >= GAMEPLAY_STYLES || !name || !name[0] || !United_UserName()[0])
+    if (style < 0 || style > SRN_HALL || !name || !name[0] || !United_UserName()[0])
         return 1;
     r = &s_rankings[style];
     known = srn_of(r, United_UserName(), &mine);

@@ -72,6 +72,7 @@
 #include "career_status.h"
 #include "chairman_memo.h"
 #include "play_match_menu.h"
+#include "indoor.h"          /* the FRIENDLY screen's INDOOR row */
 
 /* ---- Constants ---- */
 #define GAME_TYPE_NO_GAME 0
@@ -941,6 +942,7 @@ void ShowStadiumInit(void)
             }
         }
     }
+    Indoor_StadiumRows(&_menuEntries[0]);  /* INDOOR: the six who start, no bench */
 
     /* A world's stadium name under the team bars (entry 60; world_stadium.c, the Mod 4.1's
      * stadium.py): a neutral final's venue, else the home club's ground; none known, none shown. */
@@ -3434,6 +3436,9 @@ void SaveDiskFilingMenu(void)
     CommonMenuExit();
 }
 
+static void FriendlyIndoorSubstitutes(void);   /* INDOOR: 5 FROM 5 (below) */
+static void FriendlyIndoorOnByDefault(void);   /* INDOOR: the first FRIENDLY's LINOLEUM (below) */
+
 /* ShowFriendlyMenu — init friendly defaults, show menu (SWOS2.s line 50946) */
 __attribute__((used, externally_visible))
 void ShowFriendlyMenu(void)
@@ -3458,6 +3463,17 @@ void ShowFriendlyMenu(void)
     _friendlySeason = SEASON_SEP;
     _minSubstitutes = 2;
     _maxSubstitutes = 5;
+#if PROJECT_INDOOR_DEFAULT
+    {   /* INDOOR: the first FRIENDLY of a run starts in the hall (project_identity.h) */
+        static int16_t s_indoorDefaulted;
+        if (!s_indoorDefaulted) {
+            s_indoorDefaulted = 1;
+            FriendlyIndoorOnByDefault();
+        }
+    }
+#endif
+    if (_gIndoorFriendlyFloor != INDOOR_OFF)    /* INDOOR still on from last time */
+        FriendlyIndoorSubstitutes();
     _friendlyOk = 0;
     ShowMenu(_friendlyGameMenu);
     _inFriendlyMenu = 0;
@@ -6773,9 +6789,127 @@ void DisableEntries(void)
 __attribute__((used, externally_visible))
 void FriendlyMenuInit(void)
 {
+    Indoor_FriendlyScreenShown();   /* INDOOR: the hall's music while the row shows a floor */
     if (_friendlyOk != 0)
         SetSelectTwoTeamsText();
     FriendlyMenuReinit();
+}
+
+/* ---- OpenSWOS INDOOR: the FRIENDLY screen's INDOOR row (entries 11-12) ----
+ * docs/INDOOR.md. A floor fixes the pitch type, so while the row says a floor the
+ * PITCH TYPE row shows that type and cannot be changed; OFF gives back what it said.
+ * Both targets have it. */
+enum { kFriendlyIndoorValue = 12 };    /* 11 is its label, "INDOOR" */
+enum { kFriendlyHalfwayValue = 14 };   /* 13 its label, "HALFWAY LINE RULE" (2026-12-01) */
+#define FRIENDLY_ENTRY_BACK_COLOR 13    /* entries 3-4's background, as the JSON has it */
+
+static uint16_t s_outdoorPitchType;
+static uint16_t s_outdoorPitchTypeOrSeason;
+static uint16_t s_outdoorMinSubstitutes, s_outdoorMaxSubstitutes;
+
+/* Indoors a side may make 5 substitutions, from all 10 on its bench (FROM 5: no bench
+ * slot from 11 on is cut off, InitInGamePlayer). Set when INDOOR is switched on, and
+ * when the screen opens with it on; changeable after, as outdoors. */
+#define INDOOR_SUBSTITUTES 5
+static void FriendlyIndoorSubstitutes(void)
+{
+    _minSubstitutes = INDOOR_SUBSTITUTES;
+    _maxSubstitutes = INDOOR_SUBSTITUTES;
+}
+
+/* The first FRIENDLY of a run on LINOLEUM (PROJECT_INDOOR_DEFAULT): as the INDOOR button does
+ * from OFF, the outdoor pitch and substitutes kept first, so OFF gives them back -- without this
+ * OFF restored nothing saved (a FROZEN pitch, 0 FROM 0: the owner, 2026-12-01). */
+static void FriendlyIndoorOnByDefault(void)
+{
+    /* (what the screen shows outdoors: OPTIONS' pitch, unless it is SEASONAL -- FriendlyMenuReinit) */
+    s_outdoorPitchType = _pitchType != SEASONAL ? (uint16_t)_pitchType : _friendlyPitchType;
+    s_outdoorPitchTypeOrSeason = _pitchType != SEASONAL ? 0 : _pitchTypeOrSeason;
+    s_outdoorMinSubstitutes = _minSubstitutes;
+    s_outdoorMaxSubstitutes = _maxSubstitutes;
+    _gIndoorFriendlyFloor = INDOOR_LINOLEUM;
+}
+
+static void FriendlyPitchEntriesEnabled(int16_t enabled)
+{
+    for (int16_t i = 3; i <= 4; i++) {
+        MenuEntry *e = &_menuEntries[i];
+        e->bgColor = (uint16_t)((e->bgColor & 0xFFF0) +
+                                (enabled ? FRIENDLY_ENTRY_BACK_COLOR : PINK_TO_BROWN_9));
+        e->isDisabled = enabled ? 0 : 1;
+    }
+}
+
+/* Puts the INDOOR row and the PITCH TYPE row in step with _gIndoorFriendlyFloor. */
+static void FriendlyIndoorRefresh(void)
+{
+    MenuEntry *value = &_menuEntries[kFriendlyIndoorValue];
+
+    value->fg = (uintptr_t)Indoor_FloorName(_gIndoorFriendlyFloor);
+    {   /* HALFWAY LINE RULE: ON / OFF under a floor, "-" (and not selectable) outdoors */
+        extern char _aOn[], _aOff[];
+        static char kDash[] = "-";
+        MenuEntry *rule = &_menuEntries[kFriendlyHalfwayValue];
+        const int16_t indoor = _gIndoorFriendlyFloor != INDOOR_OFF;
+        rule->fg = (uintptr_t)(!indoor ? kDash : _gIndoorFriendlyNoHalf ? _aOff : _aOn);
+        rule->isDisabled = (indoor && _friendlyOk == 0) ? 0 : 1;
+        rule->bgColor = (uint16_t)((rule->bgColor & 0xFFF0) +
+                                   (rule->isDisabled ? PINK_TO_BROWN_9 : FRIENDLY_ENTRY_BACK_COLOR));
+    }
+    if (_gIndoorFriendlyFloor != INDOOR_OFF) {
+        _pitchTypeOrSeason = 0;
+        _friendlyPitchType = (uint16_t)Indoor_PitchTypeForFloor(_gIndoorFriendlyFloor);
+        SetFriendlyPitchOrSeason();
+        FriendlyPitchEntriesEnabled(0);
+    }
+    /* Fixed, like the pitch, once the teams are chosen (DisableEntries). */
+    if (_friendlyOk != 0) {
+        value->bgColor = (uint16_t)((value->bgColor & 0xFFF0) + PINK_TO_BROWN_9);
+        value->isDisabled = 1;
+    }
+}
+
+/* The HALFWAY LINE RULE button (its own row since 2026-12-01; until then a NO HALF step of
+ * the INDOOR button): ON, the keeper's throw over halfway is a free kick to the other side;
+ * OFF, it is not. Only under a floor. */
+__attribute__((used, externally_visible))
+void FriendlyHalfwayProc(MenuEntry *entry)
+{
+    if (_gIndoorFriendlyFloor == INDOOR_OFF)
+        return;
+    _gIndoorFriendlyNoHalf = !_gIndoorFriendlyNoHalf;
+    FriendlyIndoorRefresh();
+    CallDrawMenuItem(entry);
+}
+
+/* The INDOOR button: OFF -> each floor in turn (Indoor_NextFriendlyFloor) -> OFF. */
+__attribute__((used, externally_visible))
+void FriendlyIndoorProc(MenuEntry *entry)
+{
+    int16_t was = _gIndoorFriendlyFloor;
+    _gIndoorFriendlyFloor = Indoor_NextFriendlyFloor(was);
+    if (was == INDOOR_OFF) {
+        s_outdoorPitchType = _friendlyPitchType;
+        s_outdoorPitchTypeOrSeason = _pitchTypeOrSeason;
+        s_outdoorMinSubstitutes = _minSubstitutes;
+        s_outdoorMaxSubstitutes = _maxSubstitutes;
+        FriendlyIndoorSubstitutes();
+    } else if (_gIndoorFriendlyFloor == INDOOR_OFF) {
+        _friendlyPitchType = s_outdoorPitchType;
+        _pitchTypeOrSeason = s_outdoorPitchTypeOrSeason;
+        _minSubstitutes = s_outdoorMinSubstitutes;
+        _maxSubstitutes = s_outdoorMaxSubstitutes;
+        SetFriendlyPitchOrSeason();
+        /* Only a SEASONAL options setting lets the pitch be chosen here at all
+         * (FriendlyMenuReinit), and not once the teams are chosen (DisableEntries). */
+        FriendlyPitchEntriesEnabled(_pitchType == SEASONAL && _friendlyOk == 0);
+    }
+    FriendlyIndoorRefresh();
+    DrawNumbersOfSubstitutes();
+    CallDrawMultipleItems(4, &_menuEntries[3]);    /* pitch rows 3-4, substitutes 5-6 */
+    CallDrawMenuItem(&_menuEntries[kFriendlyHalfwayValue]);
+    CallDrawMenuItem(entry);
+    /* (the hall's own menu music follows at the next menu frame: Indoor_MenuMusicFrame) */
 }
 
 /* FriendlyMenuReinit: update pitch/season display state and menu entry visibility. */
@@ -6800,6 +6934,7 @@ void FriendlyMenuReinit(void)
     }
 
     DrawNumbersOfSubstitutes();
+    FriendlyIndoorRefresh();
 
     if (_friendlyOk == 0) {
         _menuEntries[7].isInvisible = 1;   /* 0x188/56=7 */

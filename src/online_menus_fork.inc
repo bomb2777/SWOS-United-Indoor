@@ -250,7 +250,7 @@ static const char *mm2_barred(const MmGame *g)
     if ((mode == LOBBY_MODE_RANKED && United_Banned(United_UserName(), "RANKED MATCHES")) ||
         (mode == LOBBY_MODE_FRIENDLY && United_Banned(United_UserName(), "FRIENDLY MATCHES")))
         return "LOCKED";
-    return mode == LOBBY_MODE_RANKED && !Srn_MayPlay(g->owner, style) ? "SRN" : NULL;
+    return mode == LOBBY_MODE_RANKED && !Srn_MayPlay(g->owner, Srn_GameStyle(style)) ? "SRN" : NULL;
 }
 
 /* The styles there is a ranked game in to join or to host: whose rankings are needed. */
@@ -262,10 +262,10 @@ static uint32_t mm2_ranked_styles(const MmGame *games, int32_t n)
         int style, mode;
         if (is_me(games[i].owner)) {
             if (s_openMode == LOBBY_MODE_RANKED)
-                styles |= 1u << _gGameplayStyle;
+                styles |= 1u << Srn_GameStyle(_gGameplayStyle);
         } else if (sscanf(games[i].data, "U1;%d;%d", &style, &mode) == 2 && mode == LOBBY_MODE_RANKED &&
                    style >= 0 && style < GAMEPLAY_STYLES)
-            styles |= 1u << style;
+            styles |= 1u << Srn_GameStyle(style);
     }
     return styles;
 }
@@ -1265,7 +1265,8 @@ static void lobby2020_row(int32_t row, const LobbyPlayer *p, int32_t canEdit)
         !known ? lobby_state_colour(MpGameSetupMenu_tactics_01, "empty", kGray)
         : !mineRow ? lobby_state_colour(MpGameSetupMenu_tactics_01, "other", kGray)
         : p->hasTeam ? s_lobbyCol.tactic[0] : lobby_state_colour(MpGameSetupMenu_tactics_01, "noteam", s_lobbyCol.tactic[0]);
-    if (!gone && p->hasTeam && p->tactic >= TACTIC_USER_A)
+    if (!gone && p->hasTeam && (NetplayLobby_IndoorFloor() != INDOOR_OFF ? Indoor_IsUserTactic(p->tactic)
+                                                                         : p->tactic >= TACTIC_USER_A))
         set_text(MpGameSetupMenu_tactics_01 + row, "CUSTOM");     /* (SWOS 2020's get_tactics_name) */
     s_goState[row] = known ? (int8_t)(p->ready ? 1 : 0) : -1;     /* (SWOS 2020's tick and cross) */
     set_text(MpGameSetupMenu_go_01 + row, known ? " " : "-");
