@@ -1232,7 +1232,8 @@ void Update_MenuFrame(void)
         MenuDialog_Show(PROJECT_NAME_UPPER " UPDATE", text, ok, 1, 0);
         fprintf(stderr, "[update] %s cannot be written: the update is the setup's\n", s_dir);
     } else {
-        snprintf(text, sizeof text, "Version %s is available.%s%s", shown_next(), s_next.notes[0] ? "|" : "", s_next.notes);
+        snprintf(text, sizeof text, "Version %s is available.|After the update the game starts again by itself.%s%s",
+                 shown_next(), s_next.notes[0] ? "|" : "", s_next.notes);
         const char *autoYes = test_url() ? getenv("SWOS_UPDATE_AUTO") : NULL;  /* (a test's: UPDATE NOW unasked) */
         if ((autoYes && autoYes[0] == '1') || MenuDialog_Show(PROJECT_NAME_UPPER " UPDATE", text, ask, 2, 0) == 0) {
             int32_t rc;
