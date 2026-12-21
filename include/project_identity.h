@@ -31,6 +31,10 @@
  * first was 0.9 -- a nod to the game's own numbering --, 1.0 the release after 0.9C.
  * Not the online tag: who can play whom is include/netplay_compat.h's alone. */
 #define PROJECT_VERSION         "1.0.1"
+/* The version the player reads from a git tag instead (scripts/gen_build_info.sh): a git glob for the
+ * project's tags. A build at "v1.0-indoor.3" shows 1.0-indoor.3 (the main menu: V1.0-INDOOR.3), one
+ * after it 1.0-indoor.3+. Not defined: PROJECT_VERSION. OpenSWOS, SWOS United: not defined. */
+#define PROJECT_VERSION_TAG     "v*-indoor.*"   /* (the test builds: their tags) */
 /* What a build that is not a release says after it in the window title, SWOS.log and --version
  * ("" for a release); the menu shows the number alone. */
 #define PROJECT_VERSION_STAGE   "INDOOR TEST"
