@@ -694,6 +694,9 @@ static int mods_reload_test(PlatformInitOptions *o)
 #if defined(__APPLE__)
 #include <mach-o/dyld.h>
 #endif
+#if defined(__CYGWIN__)
+#include <process.h>            /* spawnve: Main_Relaunch */
+#endif
 extern char **environ;
 static char  s_selfPath[1024];
 static char **s_selfArgv;
@@ -773,7 +776,16 @@ int32_t Main_Relaunch(void)
         setenv("SWOS_RELAUNCH_PARENT", pid, 1);
     }
     s_selfArgv[0] = s_selfPath;
+#if defined(__CYGWIN__)
+    /* Not posix_spawn: Cygwin's forks first, and a fork loads the program's file again -- after an
+     * update (src/united_update.c) that is the NEW SWOS.exe, not the one running, and the child
+     * died at once ("dofork: ... died unexpectedly, exit code 0xC0000142": the game closed and did
+     * not start again, 2026-12-21). spawnve starts the program without a fork. */
+    pid = spawnve(_P_NOWAIT, s_selfPath, (const char *const *)s_selfArgv, (const char *const *)environ);
+    if (pid < 0) {
+#else
     if (posix_spawn(&pid, s_selfPath, NULL, NULL, s_selfArgv, environ) != 0) {
+#endif
         fprintf(stderr, "[mods] could not start %s again\n", s_selfPath);
         return 0;
     }
