@@ -2118,6 +2118,10 @@ int main(int argc, char **argv)
             extern void Update_Start(int32_t quiet);
             Update_Start(s_rigRun);
         }
+        if (!s_rigRun) {    /* a shortcut on the Windows desktop, once (src/desktop_icon.c) */
+            extern void DesktopIcon_Once(void);
+            DesktopIcon_Once();
+        }
         if (opts.cpu_tactics || getenv("SWOS_CPU_TACTICS_TEST"))
             TacticsExpert_Set(opts.cpu_tactics && !s_rigRun);
         if (getenv("SWOS_LAUNCHER_SETTINGS_TEST")) {
