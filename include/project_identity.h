@@ -234,7 +234,13 @@
 /* The game's own updates (src/united_update.c, docs/UPDATES.md): the folder on the project's
  * server with <platform>.json, the newest version's list of files, and files/, every file under
  * its SHA-256. Not defined: the game never asks. OpenSWOS: not defined. */
-/* (not defined for the test builds: SWOS United's would replace them) */
+/* (the test builds: their own, on the owner's server -- Caddy, the Ansible role game_servers; a new
+ *  version is put there by release_scripts_local/publish_update.sh. SWOS United's never reaches them.) */
+#define PROJECT_UPDATE_URL      "https://bombaj.swosunited.com/indoor/update/"
+
+/* A shortcut on the Windows desktop, made at the game's first start (src/desktop_icon.c): its name,
+ * "<name>.lnk". Not defined: none (an installer makes its own). OpenSWOS, SWOS United: not defined. */
+#define PROJECT_DESKTOP_ICON    "SWOS-United-Indoor"   /* (the test builds: a zip, no installer) */
 
 /* UNLISTED MODS: canonical mods that come with the game but are the game's own to turn on --
  * never on the MODS screen, and not turned on by SWOS.ini's [mods] enabled. Slugs. OpenSWOS: none. */
