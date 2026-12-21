@@ -57,6 +57,11 @@ here touches your SWOS United.
 
 Settings, saves and game data are in `Documents\SWOSU-Indoor`.
 
+The first start puts a **SWOS-United-Indoor** shortcut on your desktop. From then on the game
+**updates itself**: when a new version is out, the main menu offers it (UPDATE NOW / LATER), and
+only the files that changed are downloaded. (Copies from before v1.0-indoor.2 cannot do this yet:
+download that version once.)
+
 ## Play
 
 - **Offline:** PRACTICE -> FRIENDLY MATCH. INDOOR is already on LINOLEUM; click it for another
