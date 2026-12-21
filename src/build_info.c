@@ -134,11 +134,27 @@ static char *put(char *dst, const char *end, const char *src)
     return dst;
 }
 
+/* SWOS_BUILD_TAG: the version a project's git tag names (PROJECT_VERSION_TAG,
+ * scripts/gen_build_info.sh); "" without one -- PROJECT_VERSION's, as always. */
+#ifndef SWOS_BUILD_TAG
+#define SWOS_BUILD_TAG    ""
+#define SWOS_BUILD_TAG_UC ""
+#endif
+
 static const char *shown(void)
 {
     static char text[24];
     if (!text[0])
-        Build_ShownVersion(PROJECT_VERSION, text, (uint32_t)sizeof text);
+        Build_ShownVersion(SWOS_BUILD_TAG[0] ? SWOS_BUILD_TAG : PROJECT_VERSION, text, (uint32_t)sizeof text);
+    return text;
+}
+
+/* The same for the menus' fonts, which have no small letters. */
+static const char *shown_uc(void)
+{
+    static char text[24];
+    if (!text[0])
+        Build_ShownVersion(SWOS_BUILD_TAG_UC[0] ? SWOS_BUILD_TAG_UC : PROJECT_VERSION, text, (uint32_t)sizeof text);
     return text;
 }
 
@@ -159,7 +175,7 @@ const char *Build_ProductText(void)
 {
     static char text[28];
     if (!text[0])
-        put(put(text, text + sizeof text - 1, "V"), text + sizeof text - 1, shown());
+        put(put(text, text + sizeof text - 1, "V"), text + sizeof text - 1, shown_uc());
     return text;
 }
 
