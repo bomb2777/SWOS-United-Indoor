@@ -591,6 +591,8 @@ extract_frame:
 
 has_picture:
     ;
+    if (_gIndoor)
+        Indoor_TestBall(ball);          /* (SWOS_INDOOR_TEST_BALL only) */
     /* Save positions before movement for bounce recovery */
     int32_t savedX = ball->x.raw;
     int32_t savedY = ball->y.raw;
@@ -774,7 +776,9 @@ has_picture:
         int16_t bz = ball->z.s.i;
 
         /* INDOOR: the goals at the court's ends -- INDOOR_GY shifts, the frame keeps
-         * its size; its x needs nothing, the court is centred like the pitch. */
+         * its size; its x needs nothing, the court is centred like the pitch. A ball
+         * along the goal line hits no bar (Indoor_BallAlongGoalLine). */
+        const int16_t barOk = !(_gIndoor && Indoor_BallAlongGoalLine(ball));
         if (by >= INDOOR_GY(129) && by <= INDOOR_GY(769))
             goto skip_goal_collision;
 
@@ -786,10 +790,10 @@ has_picture:
             if (bz > 19) goto skip_goal_collision;
             if (bx <= 295 || bx > 372) goto skip_goal_collision;
             if (by > INDOOR_GY(123)) {
-                if (bz > 15) goto upper_crossbar;
+                if (bz > 15 && barOk) goto upper_crossbar;
             } else {
                 /* Y in 113..123 */
-                if (bz > 10) goto upper_crossbar;
+                if (bz > 10 && barOk) goto upper_crossbar;
             }
             /* Ball inside upper goal */
             if (bx < 302 || bx > 366) goto side_post_bounce;
@@ -806,7 +810,7 @@ has_picture:
         /* Y in 770..784 */
         if (bz > 19) goto skip_goal_collision;
         if (bx <= 295 || bx > 372) goto skip_goal_collision;
-        if (bz > 15) goto lower_crossbar;
+        if (bz > 15 && barOk) goto lower_crossbar;
         if (bx < 302 || bx > 366) goto side_post_bounce;
         if (by > INDOOR_GY(778)) goto back_net_bounce;
         goto skip_goal_collision;
@@ -899,6 +903,8 @@ skip_goal_collision:
     goalline_check:
         if (bz > 19) goto after_goalpost;
         if (bx <= 295 || bx > 372) goto after_goalpost;
+        if (_gIndoor && Indoor_BallAlongGoalLine(ball))
+            goto after_goalpost;            /* INDOOR: along the line, no post or bar */
 
         /* Three arms, and the port used to have only two of them. `d4` is the
          * same expression in each — a 16-unit step off the game tick — but

@@ -1671,6 +1671,51 @@ void Indoor_DrawPenaltyCards(void)
     }
 }
 
+int16_t Indoor_BallAlongGoalLine(const Sprite *ball)
+{
+    int32_t dx = ball->deltaX.raw, dy = ball->deltaY.raw;
+    if (dx < 0)
+        dx = -dx;
+    if (dy < 0)
+        dy = -dy;
+    return (int16_t)(dx != 0 && dy <= dx / 4);
+}
+
+void Indoor_TestBall(Sprite *ball)
+{
+#ifdef SWOS_SDL_BUILD
+    extern uint16_t _gameStatePl, _currentGameTick;
+    static int16_t s_parsed, s_on, s_left = -1;
+    static int32_t s_played;
+    static int32_t v[8];
+    if (!s_parsed) {
+        const char *e = getenv("SWOS_INDOOR_TEST_BALL");
+        s_parsed = 1;
+        s_on = e && sscanf(e, "%d,%d,%d,%d,%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]) == 8;
+    }
+    if (!s_on || !_gIndoor || _gameStatePl != ST_GAME_IN_PROGRESS)
+        return;
+    if (s_left < 0 && ++s_played >= v[0]) {
+        ball->x.raw = v[1] << 16;
+        ball->y.raw = v[2] << 16;
+        ball->z.raw = v[3] << 16;
+        ball->destX = (int16_t)v[4];
+        ball->destY = (int16_t)v[5];
+        ball->speed = (int16_t)v[6];
+        ball->deltaZ.raw = v[7];
+        s_left = 80;
+        fprintf(stderr, "[balltest] tick %u: ball at %d,%d,%d to %d,%d speed %d\n", (unsigned)_currentGameTick,
+                (int)v[1], (int)v[2], (int)v[3], (int)v[4], (int)v[5], (int)v[6]);
+    } else if (s_left > 0) {
+        s_left--;
+        fprintf(stderr, "[balltest] %d,%d,%d speed %d dest %d,%d\n", (int)ball->x.s.i, (int)ball->y.s.i,
+                (int)ball->z.s.i, (int)ball->speed, (int)ball->destX, (int)ball->destY);
+    }
+#else
+    (void)ball;
+#endif
+}
+
 int16_t Indoor_TestRed(void)
 {
 #ifdef SWOS_SDL_BUILD
