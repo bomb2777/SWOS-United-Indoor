@@ -697,6 +697,34 @@ void Indoor_ParkPlayers(void)
 /* The outdoor player whose place an indoor one takes at a restart (kick-off, free kick,
  * penalty): 2 and 3 the full backs 2 and 5 (phase 5.4; the centre backs 3 and 4 until then
  * stood beside the keeper), 4 the middle, 5 and 6 the forwards who take the kick-off. */
+/* The owner's table (2026-12-21), by price id: 31 = 1.5M, 36 = 2.25M, 39 = 3.5M, 41 = 5M.
+ * About what an outfield player of the price has (the database's average, skill & 7) in
+ * passing, ball control, tackling and speed -- a keeper with the ball at his feet -- less
+ * in shooting, little heading and finishing. 86% of the database's keepers are below 19.
+ *            Pa Ve He Ta Co Sp Fi */
+static const struct { int8_t minPrice; uint8_t s[7]; } s_keeperSkills[] = {
+    { 39, { 5, 4, 2, 4, 5, 4, 1 } },      /* 3.5M and more */
+    { 36, { 4, 3, 2, 4, 4, 3, 1 } },      /* 2.25M - 3M */
+    { 31, { 4, 3, 1, 3, 3, 3, 1 } },      /* 1.5M - 2M */
+    { 28, { 3, 2, 1, 2, 3, 2, 0 } },
+    { 19, { 2, 2, 1, 2, 2, 2, 0 } },
+    { 13, { 2, 1, 1, 2, 1, 2, 0 } },
+    {  7, { 1, 0, 1, 2, 1, 1, 0 } },
+    {  0, { 0, 0, 0, 1, 0, 0, 0 } },
+};
+
+uint32_t Indoor_KeeperSkills(int16_t priceId)
+{
+    uint16_t row = 0;
+    while (row + 1 < sizeof s_keeperSkills / sizeof s_keeperSkills[0] &&
+           priceId < s_keeperSkills[row].minPrice)
+        row++;
+    uint32_t packed = 0;
+    for (int16_t i = 0; i < 7; i++)
+        packed = (packed << 4) | s_keeperSkills[row].s[i];
+    return packed;              /* 0x0PVHTCSF, as the file's four bytes; the top nibble unused */
+}
+
 int16_t Indoor_RestartOrdinal(int16_t ordinal)
 {
     static const int16_t kRole[INDOOR_PLAYERS + 1] = { 0, 1, 2, 5, 8, 10, 11 };
