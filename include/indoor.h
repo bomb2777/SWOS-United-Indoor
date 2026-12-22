@@ -419,6 +419,17 @@ void Indoor_KeepPlayersInside(void);
  * Returns 1 if it was a goal-mouth crossing CheckIfBallOutOfPlay must decide. */
 int16_t Indoor_BallAtWall(Sprite *ball, int32_t savedX, int32_t savedY);
 
+/* The ball runs along a goal line -- its Y movement under a quarter of its X movement, about
+ * 14 degrees -- and so hits neither the post nor the bar in front of the line, nor the bar
+ * behind it (the owner, 2026-12-22: a shot or header along the line rattled off both). The
+ * side netting stays. UpdateBall's goal code, in the hall only. */
+int16_t Indoor_BallAlongGoalLine(const Sprite *ball);
+
+/* For a test (SDL; SWOS_INDOOR_TEST_BALL=frame,x,y,z,destX,destY,speed,deltaZ, deltaZ in 1/65536):
+ * at the match's `frame`th frame of play, the ball is put there and sent off, and
+ * its next 80 frames logged as [balltest] lines. UpdateBall, before the ball moves. */
+void Indoor_TestBall(Sprite *ball);
+
 /* The marker (phase 5.5): every touch of the glass draws SWIS's ring and cross (at an end
  * where the ball is seen, its height too; at a side on the side line), a hard one thuds.
  * Its pictures are sprite table slots INDOOR_MARK_SPRITE_FIRST.. (6, after face 3's), shown
