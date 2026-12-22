@@ -31,6 +31,7 @@
 #include "auto_skip_debug.h"
 #include "world_rules.h"         /* a world's CPU cards / injuries, keeper injuries */
 #include "long_bench.h"          /* a friendly's long bench: its own order of the players */
+#include "indoor.h"              /* _gIndoor: the hall's keepers play with their feet */
 
 /* Team control type constants (matching play_match_menu.h) */
 #ifndef TEAM_COMPUTER
@@ -1636,6 +1637,12 @@ void AdjustPlayerSkills(uint16_t playerIdx, TeamFile *teamFile,
                       ((uint32_t)skillBytes[3]);
 
     skills &= 0x07777777;
+    /* INDOOR: a keeper plays with his feet too, so in the hall he gets the skills of an
+     * outfield player of his price (the owner, 2026-12-21; SWOS gives every keeper 0 in
+     * all seven). Taken in place of the file's nibbles, before the scaling, so the
+     * random numbers drawn are the same; his goalie skill below is SWOS's. */
+    if (_gIndoor && ((pf->positionAndFace & PF_POSITION_MASK) >> 5) == 0)
+        skills = Indoor_KeeperSkills((int16_t)(int8_t)pf->price);
     skills <<= 4;
 
     /* Scale each of the 7 skill nibbles and store to PlayerInfo */
@@ -1783,10 +1790,16 @@ void MatchSim_LogSkillRoll(void)
             for (k = 0; k < 7; k++)
                 played += (&tg->players[i].passing)[k];
         }
+        const PlayerInfo *gk = &tg->players[0];
+        char keeper[64] = "";
+        if (_gIndoor)                   /* Indoor_KeeperSkills, after the form */
+            snprintf(keeper, sizeof keeper, ", keeper Pa%d Ve%d He%d Ta%d Co%d Sp%d Fi%d",
+                     gk->passing, gk->shooting, gk->heading, gk->tackling, gk->ballControl,
+                     gk->speed, gk->finishing);
         fprintf(stderr, "[match] skill roll, %s %.17s: form %d%% on average (%s), appearance %u%%, "
-                "skills %d in play\n", t == 0 ? "team 1" : "team 2", (const char *)tf->teamName,
+                "skills %d in play%s\n", t == 0 ? "team 1" : "team 2", (const char *)tf->teamName,
                 (int)(sumFactor / 11), factors, (unsigned)(t == 0 ? _team1AppPercent : _team2AppPercent),
-                (int)played);
+                (int)played, keeper);
     }
 }
 #endif

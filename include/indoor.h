@@ -104,6 +104,12 @@ void Indoor_EndMatch(void);
  * (sentAway), which the AI, ball control and the kick-off wait already skip. */
 #define INDOOR_PLAYERS 6
 
+/* A keeper's seven skills in the hall, by his price id (AdjustPlayerSkills): packed as
+ * the player file's skill bytes are (0x0PVHTCSF: passing, shooting (Ve), heading, tackling,
+ * ball control, speed, finishing), before SWOS scales them by form. Ball control,
+ * passing, tackling and speed first -- what a keeper with the ball at his feet needs. */
+uint32_t Indoor_KeeperSkills(int16_t priceId);
+
 /* Every frame, before the players are updated: puts the parked ones back where they
  * belong, whatever reset them (the walk-on, half time, a penalty, a substitution).
  * Does nothing outdoors. */
