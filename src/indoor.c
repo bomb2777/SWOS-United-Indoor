@@ -700,12 +700,14 @@ void Indoor_ParkPlayers(void)
 /* The owner's table (2026-12-21), by price id: 31 = 1.5M, 36 = 2.25M, 39 = 3.5M, 41 = 5M.
  * About what an outfield player of the price has (the database's average, skill & 7) in
  * passing, ball control, tackling and speed -- a keeper with the ball at his feet -- less
- * in shooting, little heading and finishing. 86% of the database's keepers are below 19.
+ * in shooting, little heading and finishing. The three dearest rows more (the owner: "good
+ * keepers should be good footballers"): 6, 5 and 4 in those four. 86% of the database's
+ * keepers are below 19.
  *            Pa Ve He Ta Co Sp Fi */
 static const struct { int8_t minPrice; uint8_t s[7]; } s_keeperSkills[] = {
-    { 39, { 5, 4, 2, 4, 5, 4, 1 } },      /* 3.5M and more */
-    { 36, { 4, 3, 2, 4, 4, 3, 1 } },      /* 2.25M - 3M */
-    { 31, { 4, 3, 1, 3, 3, 3, 1 } },      /* 1.5M - 2M */
+    { 39, { 6, 4, 2, 6, 6, 6, 1 } },      /* 3.5M and more */
+    { 36, { 5, 3, 2, 5, 5, 5, 1 } },      /* 2.25M - 3M */
+    { 31, { 4, 3, 1, 4, 4, 4, 1 } },      /* 1.5M - 2M */
     { 28, { 3, 2, 1, 2, 3, 2, 0 } },
     { 19, { 2, 2, 1, 2, 2, 2, 0 } },
     { 13, { 2, 1, 1, 2, 1, 2, 0 } },
