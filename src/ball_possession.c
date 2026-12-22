@@ -6,6 +6,7 @@
 #include "tweaks.h"            /* [tweaks] contest_own_ratings */
 #include "ball_possession.h"
 #include "dos_sound.h"
+#include "indoor.h"            /* _gIndoor: the hall's keeper kicks like the others */
 #include "math68k.h"  /* M68kShiftLeft16: a signed left shift is UB, and the two platforms differ */
 #include "game_types.h"
 #include "contest_log.h"    /* --contest-log: reads only, changes nothing */
@@ -417,8 +418,10 @@ check_shot_on_goal:
     }
 
 not_a_shot:
-    /* Check goalkeeper/ordinal for spin timer */
-    if (player->playerOrdinal == 1) {
+    /* Check goalkeeper/ordinal for spin timer: SWOS's keeper kicks sideways without
+     * aftertouch -- no curl, no high ball. INDOOR: he plays as an outfield player, so his
+     * sideways kicks have it as theirs do (the owner, 2026-12-22). */
+    if (player->playerOrdinal == 1 && !_gIndoor) {
         if (player->direction == 2 ||
             player->direction == 6)
             goto play_kick_sample;
