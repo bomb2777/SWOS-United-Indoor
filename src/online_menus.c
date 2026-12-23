@@ -2737,6 +2737,14 @@ static int32_t lobby_can_start(void)
 
 static int32_t s_tabChat;            /* TAB pressed: the chat field opens (lobby_tab_chat) */
 
+/* INDOOR: the floor is the host's to choose in a tournament's indoor match too -- the site gives
+ * an outdoor pitch, which an indoor match does not play on (next_pitch_allowed keeps to the
+ * indoor floors). Otherwise as every rule: free_rule. */
+static int32_t pitch_free(void)
+{
+    return Account_HallRule() == 1 || (!Account_RulesFixed() && Account_KickoffRule() < 0);
+}
+
 static void mpGameSetupMenu_OnDraw(void)
 {
     if (getenv("SWOS_LOBBY_TEST_LINEUP") && NetplayLobby_Player(NetplayLobby_LocalPlayer())->hasTeam) {
@@ -2896,8 +2904,11 @@ static void mpGameSetupMenu_OnDraw(void)
               "ANY WAY" : "FORWARDS",
               hostRule,                    /* (a competition's rule: greyed) */
               lobby_colour(MpGameSetupMenu_kickOffBack1, hostRule));
-    set_entry(MpGameSetupMenu_pitchType1, pitch_name(rules->pitchType), hostRule,
-              lobby_colour(MpGameSetupMenu_pitchType1, hostRule));
+    {   /* INDOOR: an indoor tournament's floor stays the host's (pitch_free) */
+        const int32_t pitchRule = host && open && pitch_free();
+        set_entry(MpGameSetupMenu_pitchType1, pitch_name(rules->pitchType), pitchRule,
+                  lobby_colour(MpGameSetupMenu_pitchType1, pitchRule));
+    }
     snprintf(s_ruleMin, sizeof s_ruleMin, "%u", (unsigned)rules->minSubs);
     snprintf(s_ruleMax, sizeof s_ruleMax, "%u", (unsigned)rules->maxSubs);
     set_entry(MpGameSetupMenu_minSubs1, s_ruleMin, hostRule && rules->maxSubs > 0,
@@ -3564,7 +3575,11 @@ static void next_pitch_allowed(LobbyRules *r)
             break;
     }
 }
-static void selectPitchType1(void)  { free_rule(next_pitch_allowed); }
+static void selectPitchType1(void)
+{
+    if (pitch_free())
+        change_rules(next_pitch_allowed);
+}
 static void selectMinSubs1(void)    { free_rule(next_min_subs); }
 static void selectMaxSubs1(void)    { free_rule(next_max_subs); }
 
