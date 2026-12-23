@@ -1291,12 +1291,25 @@ void Indoor_KickOffPlace(int16_t gs, int16_t kicking, int16_t ordinal, int16_t *
 }
 
 #define KEEPER_OPTIONS_AFTER 25     /* frames the keeper has held it first (half a second) */
+/* A player the match is walking somewhere a hook must not move him from: the one being booked
+ * (to the referee) and the one being substituted (to the bench, and the one coming on from
+ * it). Moved, he never got there: the referee waited for ever (testers, 2026-12-18), and the
+ * camera stayed on the bench, nothing happening -- a forward substituted at a free kick, a
+ * defender while the keeper held the ball (the owner, 2026-12-23). */
+static int16_t walking_off(const Sprite *player)
+{
+    extern Sprite *_bookedPlayer, *_substitutedPlSprite;
+    extern int16_t _substituteInProgress;
+    return (int16_t)(player == _bookedPlayer || (_substituteInProgress && player == _substitutedPlSprite));
+}
+
 void Indoor_KeeperOptions(Sprite *player, const TeamGeneralInfo *team)
 {
     extern int16_t _stoppageTimerActive, _gameState;
     extern TeamGeneralInfo _topTeamData, *_lastTeamPlayedBeforeBreak;
     int16_t up;
-    if (!_gIndoor || _gameState != ST_KEEPER_HOLDS_BALL || team != _lastTeamPlayedBeforeBreak)
+    if (!_gIndoor || _gameState != ST_KEEPER_HOLDS_BALL || team != _lastTeamPlayedBeforeBreak ||
+        walking_off(player))
         return;
     if ((player->playerOrdinal != 2 && player->playerOrdinal != 3) || player->sentAway ||
         player->playerState != PL_NORMAL || _stoppageTimerActive < KEEPER_OPTIONS_AFTER)
@@ -1422,7 +1435,7 @@ void Indoor_FreeKickSpread(Sprite *player, const TeamGeneralInfo *team)
     int16_t right, x;
 
     if (!_gIndoor || _gameStatePl == ST_GAME_IN_PROGRESS || team != _lastTeamPlayedBeforeBreak ||
-        player == _bookedPlayer)        /* (the booking's walk: see Indoor_FreeKickDefence) */
+        walking_off(player))            /* (the booking's walk, a substitution's) */
         return;
     if (_gameState != ST_FOUL && (_gameState < ST_FREE_KICK_LEFT1 || _gameState > ST_FREE_KICK_RIGHT3))
         return;
@@ -1452,9 +1465,7 @@ void Indoor_FreeKickDefence(Sprite *player, const TeamGeneralInfo *team)
     if (!_gIndoor || _gameStatePl == ST_GAME_IN_PROGRESS || _gameState != ST_FOUL ||
         team == _lastTeamPlayedBeforeBreak || player->playerOrdinal < 2 || player->cards < 0)
         return;
-    /* The player being booked walks to the referee (update_players.c, the booking): pushed back
-     * here he never got there, and the referee waited for ever (testers, 2026-12-18). */
-    if (player == _bookedPlayer)
+    if (walking_off(player))           /* (the booking's walk, a substitution's) */
         return;
     y = player->destY;
     if (top) {

@@ -134,6 +134,7 @@ extern uint16_t _team1MostFrequentFace;
 extern uint16_t _team2MostFrequentFace;
 extern uint16_t _maxSubsPerTeam;
 extern uint16_t _gameMaxSubstitutes;
+extern int16_t _foulXCoordinate, _foulYCoordinate;   /* (the INDOOR test log) */
 extern Sprite *_substitutedPlSprite;  /* Storage is `Sprite *` (swos_amiga_data_imports.c:283); stale uint32_t extern truncated pointer writes/reads on 64-bit. */
 extern uintptr_t _teamThatSubstitutes;  /* TeamGeneralInfo*-shaped pointer; retyped uintptr_t for 64-bit. */
 extern uint16_t _substitutedPlX;
@@ -644,15 +645,18 @@ static void aiCheckInjuredSubs(void)
 /* INDOOR, for a test (SWOS_INDOOR_TEST_SUB=1, as SWOS_INDOOR_TEST_RED): whenever a keeper
  * holds the ball his side's bench is called and makes a substitution -- the 1st, 2nd or
  * 3rd player on the bench in turn, so the limit and players coming back are played too --
- * with the menu's own controls, pressed by this script instead of a player. */
+ * with the menu's own controls, pressed by this script instead of a player.
+ * SWOS_INDOOR_TEST_SUB=2: at each foul instead, the free kick's side, and the player taken off
+ * is the last on the list (a forward; the side plays 2-1-2 from then on): the free kick's hooks
+ * moved him (indoor.c walking_off). */
 static int16_t indoor_test_sub(void)
 {
     static int16_t on = -1;
     if (on < 0) {
         const char *v = getenv("SWOS_INDOOR_TEST_SUB");
-        on = (v && v[0] == '1' && v[1] == '\0') ? 1 : 0;
+        on = (v && (v[0] == '1' || v[0] == '2') && v[1] == '\0') ? (int16_t)(v[0] - '0') : 0;
     }
-    return (int16_t)(_gIndoor && on);
+    return (int16_t)(_gIndoor ? on : 0);
 }
 static int16_t s_testArmed = 1, s_testStep, s_testCount, s_testDowns;
 #endif
@@ -732,12 +736,14 @@ BenchCheckControls(void)
 
 #ifdef SWOS_SDL_BUILD
     if (indoor_test_sub()) {
-        if (_gameState != ST_KEEPER_HOLDS_BALL) {
+        if (_gameState != (indoor_test_sub() == 2 ? ST_FOUL : ST_KEEPER_HOLDS_BALL)) {
             s_testArmed = 1;
         } else if (s_testArmed) {
             s_testArmed = 0;
             s_testStep = 0;
             s_testDowns = (int16_t)(1 + s_testCount++ % 3);
+            if (indoor_test_sub() == 2)         /* (2-1-2: the forwards the free kick moves) */
+                _lastTeamPlayedBeforeBreak->tactics = 1;
             if (_lastTeamPlayedBeforeBreak == &_topTeamData)
                 _bench1Called = 1;
             else
@@ -1021,13 +1027,16 @@ menu_active_phase:
 #ifdef SWOS_SDL_BUILD
         if (indoor_test_sub()) {        /* (the script's presses: down 1-3 times, fire, fire) */
             int16_t n = s_testStep++, downs = s_testDowns, k = (int16_t)(n / 8);
+            const int16_t last = indoor_test_sub() == 2 ? 10 : 0;   /* (=2: down to the last on the pitch) */
             _subsDirection = 0xFFFF;
             _subsFire = 0;
             if (n % 8 == 0) {
                 if (k < downs)
                     _subsDirection = 4;
-                else if (k == downs || k == downs + 1)
+                else if (k == downs || k == downs + 1 + last)
                     _subsFire = 1;
+                else if (k > downs && k <= downs + last)
+                    _subsDirection = 4;
             }
         }
 #endif
@@ -1392,6 +1401,14 @@ static void selectPlayerToSubstituteMenuHandler(void)
 
     _overlayActiveFlag = 0;
     _substituteInProgress = 1;
+#ifdef SWOS_SDL_BUILD
+    if (_gIndoor)
+        fprintf(stderr, "[indoor] substitution starts (team %d): slot %d on for slot %d (ordinal %d), game state %d, foul at %d,%d\n",
+                (int)((TeamGeneralInfo *)_benchTeam)->teamNumber, (int)_plToEnterGameIndex,
+                (int)_plToBeSubstitutedPos,
+                (int)((TeamGeneralInfo *)_benchTeam)->spritesTable[_plToBeSubstitutedPos]->playerOrdinal,
+                (int)_gameState, (int)_foulXCoordinate, (int)_foulYCoordinate);
+#endif
 
     {
         uint16_t *numSubsPtr;
