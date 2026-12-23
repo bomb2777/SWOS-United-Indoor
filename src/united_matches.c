@@ -1722,9 +1722,20 @@ static void tournament_rules(const OpenLeg *l)
     static const int32_t kMins[4] = { 3, 5, 7, 10 };
     static const char *const kPitch[7] = { "FROZEN", "MUDDY", "WET", "SOFT", "NORMAL", "DRY", "HARD" };
     LobbyRules r = *NetplayLobby_Rules();
-    const uint16_t length = l->hasRules ? l->gameLength : TOURNA_LENGTH, pitch = l->hasRules ? l->pitchType : TOURNA_PITCH;
-    const uint16_t subs = l->hasRules ? l->minSubs : TOURNA_SUBS, bench = l->hasRules ? l->maxSubs : TOURNA_BENCH;
+    const uint16_t length = l->hasRules ? l->gameLength : TOURNA_LENGTH;
+    uint16_t pitch = l->hasRules ? l->pitchType : TOURNA_PITCH;
+    uint16_t subs = l->hasRules ? l->minSubs : TOURNA_SUBS, bench = l->hasRules ? l->maxSubs : TOURNA_BENCH;
+    const int32_t indoor = Account_HallRule() == 1;
     char line[96];
+    /* INDOOR: an indoor tournament's match is played on the indoor floor the host has (LINOLEUM
+     * until they choose another) with the indoor substitutes -- the site's pitch and substitutes
+     * are an outdoor match's, and setting them undid hall_poll's floor every frame (the owner,
+     * 2026-12-23). Its length and kick-off are the site's. */
+    if (indoor) {
+        pitch = in_hall() ? r.pitchType : (uint16_t)(LOBBY_PITCH_INDOOR + INDOOR_LINOLEUM);
+        subs = 5;
+        bench = 5;
+    }
     if (r.gameLength == length && r.pitchType == pitch && r.minSubs == subs && r.maxSubs == bench &&
         (l->kickoff || (r.switches & NETPLAY_SW_KICKOFF_BACK)))
         return;
@@ -1736,7 +1747,7 @@ static void tournament_rules(const OpenLeg *l)
         r.switches |= NETPLAY_SW_KICKOFF_BACK;
     NetplayLobby_SetRules(&r);
     snprintf(line, sizeof line, "TOURNAMENT RULES: %d MINS, %s PITCH, %d SUBS FROM %d", (int)kMins[length & 3],
-             pitch < 7 ? kPitch[pitch] : "RANDOM", (int)subs, (int)bench);
+             indoor ? "INDOOR" : pitch < 7 ? kPitch[pitch] : "RANDOM", (int)subs, (int)bench);
     NetplayLobby_ChatNotice(line);
     fprintf(stderr, "[united] leg %u: the tournament's rules set, %s (%d mins, pitch %d, %d from %d)\n",
             (unsigned)l->legId, l->hasRules ? "the site's" : "the defaults", (int)kMins[length & 3], (int)(int16_t)pitch,
