@@ -29,6 +29,7 @@
 #include "united_api.h"
 #include "united_store.h"
 #include "united_ui.h"            /* OpenLeg, the screens */
+#include "united_srn.h"           /* SRN_INDOOR */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -168,9 +169,22 @@ static const char *online_label(const char *ranking)
     return NULL;
 }
 
-static void add_rank(Info *in, const char *ranking, int32_t srn, int32_t games, int32_t away)
+/* A running tournament the screen offers: one of an online ranking -- in a build whose ranked
+ * matches are the hall's (PROJECT_INDOOR_RANKED_ONLY), the hall's alone, as LEAGUE / CUP. */
+#ifndef PROJECT_INDOOR_RANKED_ONLY
+#define PROJECT_INDOOR_RANKED_ONLY 0
+#endif
+static int32_t offered_tourna(const char *ranking, int32_t rankingId)
 {
-    const char *label = online_label(ranking);
+    if (PROJECT_INDOOR_RANKED_ONLY)
+        return rankingId == SRN_INDOOR;
+    return online_label(ranking) != NULL;
+}
+
+static void add_rank(Info *in, const char *ranking, int32_t rankingId, int32_t srn, int32_t games, int32_t away)
+{
+    /* (a build whose ranked matches are the hall's: the hall's ranking alone, its first row) */
+    const char *label = PROJECT_INDOOR_RANKED_ONLY ? (rankingId == SRN_INDOOR ? "INDOOR" : NULL) : online_label(ranking);
     if (!label || in->rankCount == MI_RANKS)
         return;
     snprintf(in->rank[in->rankCount].label, sizeof in->rank[0].label, "%s", label);
@@ -277,7 +291,7 @@ static void load_new(Info *in, const Request *q)
      * (fields=: a ranking's name and rating, without its history of a hundred ratings; of an
      * open match what is read below.) */
     static const char kWhat[] = "include=rankings,tournaments,open_matches"
-                                "&fields=ranking_name,rating,games,is_inactive,match_id,leg_id,tournaments_id,home_name,away_name";
+                                "&fields=ranking_name,ranking_id,rating,games,is_inactive,match_id,leg_id,tournaments_id,home_name,away_name";
     static SDL_atomic_t s_noNames;
     char url[512], query[320];
     HttpsReply r;
@@ -341,7 +355,7 @@ static void load_new(Info *in, const Request *q)
                     UnitedJson g;
                     char away[8];
                     United_JsonText(e, "$.is_inactive", away, sizeof away);   /* (true/false as written) */
-                    add_rank(in, name, United_JsonInt(e, "$.rating"),
+                    add_rank(in, name, United_JsonInt(e, "$.ranking_id"), United_JsonInt(e, "$.rating"),
                              United_JsonFind(e, "$.games", &g) ? United_JsonInt(e, "$.games") : -1,
                              strcmp(away, "true") == 0 || strcmp(away, "1") == 0);
                 }
@@ -351,7 +365,7 @@ static void load_new(Info *in, const Request *q)
             while (n < MI_TOURNAS && United_JsonNext(list, &pos, NULL, &e)) {
                 char ranking[48];
                 United_JsonText(e, "$.ranking_name", ranking, sizeof ranking);
-                if (!online_label(ranking))
+                if (!offered_tourna(ranking, United_JsonInt(e, "$.ranking_id")))
                     continue;
                 t[n].id = United_JsonInt(e, "$.id");
                 t[n].ranking = United_JsonInt(e, "$.ranking_id");
@@ -699,11 +713,22 @@ static void matchInfoMenu_OnDraw(void)
         static const char *const k_shown[MI_RANKS] = { "AMIGA SWOS", "PC SWOS (DOS)", "XBOX LIVE ARCADE" };
         static char srnText[MI_RANKS][12];
         int32_t k;
+        /* A build whose ranked matches are the hall's (PROJECT_INDOOR_RANKED_ONLY): the hall's
+         * ranking in the first row, the other two rows not shown (the owner, 2026-12-23). */
+        const int32_t hall = PROJECT_INDOOR_RANKED_ONLY;
+        const char *const label = hall ? "INDOOR" : k_label[i];
+        entry_at(MatchInfoMenu_rankingName_01 + i)->isInvisible = (uint16_t)(hall && i > 0);
+        entry_at(MatchInfoMenu_srn_01 + i)->isInvisible = (uint16_t)(hall && i > 0);
+        if (hall && i > 0) {
+            s_miSrn[i] = -5000;
+            entry_at(MatchInfoMenu_srn_01 + i)->afterDrawCb = NULL;
+            continue;
+        }
         s_miSrn[i] = -5000;
         s_miGames[i] = -1;
         s_miAway[i] = 0;
         for (k = 0; in && k < s_info->rankCount; k++)
-            if (strcmp(s_info->rank[k].label, k_label[i]) == 0) {
+            if (strcmp(s_info->rank[k].label, label) == 0) {
                 s_miSrn[i] = s_info->rank[k].srn;
                 s_miGames[i] = s_info->rank[k].games;
                 s_miAway[i] = s_info->rank[k].away;
@@ -713,7 +738,7 @@ static void matchInfoMenu_OnDraw(void)
         else
             snprintf(srnText[i], sizeof srnText[i], "%s", in ? "-" : "");
         /* (only the text: colour and frame are the menu file's) */
-        entry_at(MatchInfoMenu_rankingName_01 + i)->fg = (uintptr_t)k_shown[i];
+        entry_at(MatchInfoMenu_rankingName_01 + i)->fg = (uintptr_t)(hall ? "SWOS INDOOR" : k_shown[i]);
         entry_at(MatchInfoMenu_srn_01 + i)->fg = (uintptr_t)srnText[i];
         entry_at(MatchInfoMenu_srn_01 + i)->afterDrawCb = pim_stars_AfterDraw;
     }
