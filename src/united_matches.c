@@ -452,8 +452,21 @@ static void parse_legs_json(const char *body, uint32_t len)
  * answered (one that does not keeps duel_ranking_id). */
 static int32_t s_tournaPending;
 
+#ifndef PROJECT_INDOOR_RANKED_ONLY
+#define PROJECT_INDOOR_RANKED_ONLY 0
+#endif
 static void legs_in(void)
 {
+    /* The test builds' league and cup matches are the hall's alone (PROJECT_INDOOR_RANKED_ONLY,
+     * Account_HallRule): LEAGUE / CUP offers no leg of another ranking (the owner, 2026-12-23).
+     * Here, once each leg has its tournament's ranking. */
+    if (PROJECT_INDOOR_RANKED_ONLY) {
+        int32_t i, n = 0;
+        for (i = 0; i < s_legCount; i++)
+            if (s_legs[i].rankingId == SRN_INDOOR)
+                s_legs[n++] = s_legs[i];
+        s_legCount = n;
+    }
     s_legsLoaded = 1;
 }
 
@@ -1252,9 +1265,6 @@ int32_t Account_KickoffRule(void)
 
 /* The test builds' ranked and league matches are the hall's alone (project_identity.h): they
  * never reach SWOS United's outdoor rankings. */
-#ifndef PROJECT_INDOOR_RANKED_ONLY
-#define PROJECT_INDOOR_RANKED_ONLY 0
-#endif
 int32_t Account_HallRule(void)
 {
     const LobbyRules *rules = NetplayLobby_Rules();
