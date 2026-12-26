@@ -1864,7 +1864,9 @@ int32_t NetplayLobby_LegBlocked(const TeamFileEx *team)
     int32_t slot;
     if (!NetplayLobby_SecondLeg())
         return 0;
-    for (slot = 0; slot < 11; slot++) {
+    /* (the first 11 start; INDOOR the first 6 -- slots 6-10 are its bench, where an injured
+     * player may sit, as on any bench) */
+    for (slot = 0; slot < (lobby_indoor() ? INDOOR_PLAYERS : 11); slot++) {
         const int32_t idx = team->team.playerNumbers[slot];
         uint8_t status;
         if (idx >= kLegPlayers)
