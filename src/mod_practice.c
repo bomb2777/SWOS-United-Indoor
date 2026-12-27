@@ -451,10 +451,33 @@ static void draw_takers(const ModShootout *so, const Layout *l, int32_t m)
     if (so->gameState == 24 || so->gameState == 26)
         return;
     const int32_t ox = m + l->ox, oy = l->oy, hg = l->headGap;
-    fill(ox - 13 - hg, oy + 6, ox + 102 - hg, oy + 96, 199);
+    /* Fewer than ten takers (INDOOR's five: mod_match.c ModApi_ShootoutTaker): the box only as
+     * tall as they are, under a row with the kicking side's jersey and name. Ten: as ever. */
+    int32_t rows = 0;
+    for (int32_t i = 10; i >= 1; i--)
+        rows += ModApi_ShootoutTaker(turn, i, NULL, 0, NULL, NULL) != 0;
+    const int32_t head = rows < 10 ? 1 : 0;
+    fill(ox - 13 - hg, oy + 6, ox + 102 - hg, head ? oy + (rows + 1) * 9 + 7 : oy + 96, 199);
+    if (head) {
+        ModMatchTeam mt;
+        int32_t type, shirtCol, stripes, shorts;
+        const int32_t y = oy + 8;
+        if (ModApi_MatchKit(turn, &type, &shirtCol, &stripes, &shorts)) {
+            const uint8_t cols[4] = { (uint8_t)shirtCol, (uint8_t)stripes, (uint8_t)shorts, 19 };
+            const char *const *u = kUniforms[type & 3];
+            for (int32_t j = 0; j < 8; j++)
+                for (int32_t i = 0; i < 8; i++) {
+                    const char *k = strchr("123+", u[j][i]);
+                    if (u[j][i] != '.' && k)
+                        put(ox - 11 - hg + i, y - 1 + j, cols[k - "123+"]);
+                }
+        }
+        if (ModApi_MatchTeam(turn, &mt))
+            text(ox - hg, y, mt.name, 1);
+    }
     const int32_t kicker = so->shooter[turn];
     const int32_t cpu = so->side[turn] == MODSIDE_CPU;
-    for (int32_t i = 10, r = 1; i >= 1; i--, r++) {
+    for (int32_t i = 10, r = 1 + head; i >= 1; i--, r++) {
         char name[20];
         int32_t shirt = 0, face = 0;
         const int32_t y = oy + r * 9 - 1;

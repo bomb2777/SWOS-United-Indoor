@@ -392,6 +392,7 @@ static const SimField k_indoorSimFields[] = {
     PTR(IndoorSimState, keeperReleaser, SIM_PTR_SPRITE),
     PTR(IndoorSimState, keeperTeam, SIM_PTR_TEAM_INFO),
     W16(IndoorSimState, keeperBallY, 6),            /* keeperBallY, markKind .. markZ */
+    W16(IndoorSimState, takers[0][0], 25),          /* takers .. keeperKicks, nominating .. nomHeld */
 };
 #undef PEN
 #undef W16

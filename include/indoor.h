@@ -64,6 +64,18 @@ typedef struct {
     int16_t          keeperBallY;       /* the ball's y when last looked at */
     int16_t          markKind;          /* the glass marker: -1 none */
     int16_t          markTimer, markX, markY, markZ;
+    /* The penalty shoot-out: each team's five takers in turn (by team number - 1), as their
+     * player index (PlayerInfo.playerIndex, wherever on the team sheet he sits); -1 none. And
+     * who may not take one -- sent off or sitting out when the shoot-out began -- as bits of
+     * player indexes 0..15. */
+    int16_t          takers[2][5];
+    uint16_t         takersOut[2];
+    int16_t          keeperKicks[2];    /* the parked slot the keeper is in for his kick; 0 none */
+    /* The nomination (Indoor_Nominate): 1 while either player is still choosing; per team (by
+     * team number - 1) how many he has, his cursor's place (0..15), and his controls the frame
+     * before (a press is a change: fire, the stick's direction held). */
+    int16_t          nominating;
+    int16_t          nomCount[2], nomCursor[2], nomFire[2], nomDir[2], nomHeld[2];
 } IndoorSimState;
 extern IndoorSimState g_indoorSim;
 
@@ -165,6 +177,29 @@ void Indoor_KeeperOptions(Sprite *player, const TeamGeneralInfo *team);
  * away"): the kicking side's ordinal 5 not beside the kicker (6) but behind him in its own
  * half, the other side's front two further back. Nothing outdoors. */
 void Indoor_KickOffPlace(int16_t gs, int16_t kicking, int16_t ordinal, int16_t *dx, int16_t *dy);
+
+/* ---- The penalty shoot-out ----------------------------------------------------------
+ * Indoors a team's five takers come from the whole team sheet, bench included, the keeper
+ * too; a player sent off or sitting out a time penalty when it begins takes none. Sudden
+ * death: the same five again, in turn. Indoor_ShootoutStart (StartPenalties, before it clears
+ * the send-offs) notes who is out and sets the five: until they are nominated, the five on the
+ * court other than the keeper in slot order, the bench filling in for any out. A taker on the
+ * bench is brought into a parked slot for his kick (the sprites are slots 0-10 only) and the
+ * parking leaves the shooter alone (Indoor_ParkPlayers). */
+void Indoor_ShootoutStart(void);
+/* The sprite to take `team`'s kick number `attempt` (0..); NULL outdoors (the game's own). */
+Sprite *Indoor_ShootoutTaker(TeamGeneralInfo *team, int16_t attempt);
+/* The nomination, when the shoot-out begins: each player picks his five, in turn, from the whole
+ * team sheet -- UP / DOWN move, FIRE gives the place the next number, FIRE on the last one
+ * picked takes it back; one sent off or sitting out cannot be picked, the computer's side has
+ * its five at once. The first kick waits until both have five (the penalty timer is held:
+ * game_timers.c). Played on the match's own controls (Player1/2StatusProc), so online both
+ * machines see the same choices, frame by frame; the lists are match state (g_indoorSim).
+ * Indoor_Nominate: one frame of it, from the penalty timer -- 1 while it goes on. */
+int16_t Indoor_Nominate(void);
+/* (bench_subs.c draws it: Bench_DrawNomination) */
+/* The `k`-th (0..4) of `team`'s five, for the shoot-out board's takers panel; NULL none. */
+const PlayerInfo *Indoor_ShootoutTakerInfo(const TeamGeneralInfo *team, int16_t k);
 
 /* Whether the player in this slot of a side (0 = the keeper .. 10) is parked: never
  * offered for substitution. Always 0 outdoors. */
