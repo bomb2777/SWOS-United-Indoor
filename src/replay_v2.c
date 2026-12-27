@@ -1775,10 +1775,20 @@ static int16_t s_setIndoor;
 
 void ReplayV2_UseRecordedIndoor(void)
 {
-    if (!s_play.loaded || s_play.indoorFloor == INDOOR_OFF || _gIndoor)
+    extern uint8_t _hilFileBuffer[];
+    extern int16_t _gHilIndoorFloor;
+    int16_t floor = s_play.loaded ? s_play.indoorFloor : (int16_t)INDOOR_OFF;
+    /* (a .HIL: the JSON file's indoor_floor, else a binary one's pad bytes -- highlight.c
+     * SetHilFileHeader: 'I' and the floor + 1) */
+    if (!s_play.loaded && _gHilIndoorFloor >= 0)
+        floor = _gHilIndoorFloor;
+    else if (!s_play.loaded && _hilFileBuffer[8 + 39] == 'I' && _hilFileBuffer[8 + 1018 + 39] >= 1 &&
+             _hilFileBuffer[8 + 1018 + 39] <= INDOOR_TURF + 1)
+        floor = (int16_t)(_hilFileBuffer[8 + 1018 + 39] - 1);
+    if (floor == INDOOR_OFF || _gIndoor)
         return;
     _gIndoor = 1;
-    _gIndoorFloor = s_play.indoorFloor;
+    _gIndoorFloor = floor;
     s_setIndoor = 1;
     Indoor_BuildMarkSprites();          /* (the recording's marker sprites) */
     fprintf(stderr, "[replay] played indoors: shown in the hall\n");

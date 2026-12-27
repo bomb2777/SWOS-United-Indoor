@@ -750,6 +750,8 @@ __attribute__((used, externally_visible))
 int16_t LoadHilFile(uint8_t *filename)
 {
     int16_t result;
+    extern int16_t _gHilIndoorFloor;
+    _gHilIndoorFloor = -1;      /* INDOOR: a JSON file that says otherwise sets it (indoor_floor) */
 
 #ifdef SWOS_SDL_BUILD
     { extern void Moon_SetHighlights(int32_t moon), Highlights_SetStyle(int32_t style);
