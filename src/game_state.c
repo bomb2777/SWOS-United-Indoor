@@ -861,14 +861,17 @@ time_invisible:
 
     /* Accumulate time delta (added time: the 10-minute pace).
      * INDOOR: 2 x 20 minutes in the real time 2 x 45 take (the GAME LENGTH option's):
-     * 4 for every 9 of a second's frames, so a displayed minute lasts 9/4 as long. */
+     * 4 for every 9 of a second's frames, so a displayed minute lasts 9/4 as long. Its extra
+     * time, 2 x 5 minutes in the real time 2 x 15 take: 4 for every 12 -- once the clock is past
+     * its 40th minute (a friendly never is). */
     _secondsSwitchAccumulator -= (uint16_t)INDOOR_OR(Stoppage_Delta(_timeDelta), _timeDelta * 4);
     if ((int16_t)_secondsSwitchAccumulator >= 0)
         goto no_update_to_time;
 
     /* GS_54_49: frames per in-game second — Amiga 49, DOS 54 (set per style by
      * ApplyGameStyle/dos_gameplay.c). The whole match-clock cadence keys off this. */
-    _secondsSwitchAccumulator += (uint16_t)INDOOR_OR(_gsFramesPerGameSecond, _gsFramesPerGameSecond * 9);
+    _secondsSwitchAccumulator += (uint16_t)INDOOR_OR(_gsFramesPerGameSecond,
+        _gsFramesPerGameSecond * (GAMETIME_HUNDREDS * 100 + GAMETIME_TENS * 10 + GAMETIME_ONES >= 40 ? 12 : 9));
     _gameSeconds++;
 
     if (_gameSeconds != 60)
@@ -980,8 +983,8 @@ check_game_end:
         goto not_end_of_second_extra;
     }
 
-    /* Minute 105: end of first extra time */
-    if (_gameTime == HOST_TO_BE32(0x00010005))
+    /* Minute 105: end of first extra time (INDOOR 45) */
+    if (_gameTime == HOST_TO_BE32(INDOOR_OR(0x00010005, 0x00000405)))
     {
         if ((int16_t)_gameSeconds >= 0)
             goto last_cycle;
@@ -992,8 +995,8 @@ check_game_end:
         goto not_end_of_second_extra;
     }
 
-    /* Minute 120: end of second extra time */
-    if (_gameTime == HOST_TO_BE32(0x00010200))
+    /* Minute 120: end of second extra time (INDOOR 50) */
+    if (_gameTime == HOST_TO_BE32(INDOOR_OR(0x00010200, 0x00000500)))
     {
         if ((int16_t)_gameSeconds >= 0)
             goto last_cycle;
