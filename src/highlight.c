@@ -490,6 +490,11 @@ void SetPitchTypeAndNumber(void)
  * CopyTeamsAndHeader
  * ============================================================ */
 __attribute__((used, externally_visible, optimize("no-tree-loop-distribute-patterns")))
+/* INDOOR: the floor of the highlights loaded, -1 outdoors -- the JSON file's "indoor_floor"
+ * (save_format_json.c), else the binary file's pad bytes (SetHilFileHeader); the viewer shows
+ * them in the hall (replay_v2.c ReplayV2_UseRecordedIndoor). */
+int16_t _gHilIndoorFloor = -1;
+
 /* One scene of the file alone (ModApi_ViewHighlights: SWOS Galore's "SCENE n OF m"), 0-based; -1 all */
 int32_t _gHilOnlyScene = -1;
 
@@ -573,6 +578,12 @@ void SetHilFileHeader(void)
         dst[1018 + i] = ((uint8_t *)&_bottomTeamInGame)[i];
         dst[i] = ((uint8_t *)&_topTeamInGame)[i];
     }
+    /* INDOOR: a match in the hall says so in the two teams' pad byte (TeamGame.reserved1, 39:
+     * read by neither the originals nor SWOS United or SWOS 2020, which show it as before) --
+     * 'I' in the first, the floor + 1 in the second; the viewer shows it in the hall
+     * (replay_v2.c ReplayV2_UseRecordedIndoor). A shared highlight carries it (SWOS Galore). */
+    dst[39] = (uint8_t)(_gIndoor ? 'I' : 0);
+    dst[1018 + 39] = (uint8_t)(_gIndoor ? _gIndoorFloor + 1 : 0);
 
     /* Copy game name and round */
     for (i = 0; i < 40; i++) {

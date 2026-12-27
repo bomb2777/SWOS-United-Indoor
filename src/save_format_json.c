@@ -11950,6 +11950,12 @@ int16_t SaveJson_WriteHighlights(uint8_t *filename)
         "pitch_number",    (unsigned)hdr->pitch_number,
         "max_substitutes", (unsigned)hdr->max_substitutes,
         "replay_fps",      (unsigned)DosGameplay_TargetFps());
+    {   /* INDOOR: played in the hall on this floor (indoor.h INDOOR_*); outdoors no field, the
+         * file as before. A reader that does not know it shows the big pitch. */
+        extern int16_t _gIndoor, _gIndoorFloor;
+        if (_gIndoor)
+            mjson_printf(json_out_emit, &out, ",%Q:%d", "indoor_floor", (int)_gIndoorFloor);
+    }
     PROF_END(header, "highlights-write");
 
     PROF_START(scenes);
@@ -12054,6 +12060,13 @@ int16_t SaveJson_LoadHighlights(uint8_t *filename, const uint8_t *src_unused,
     }
 #endif
 
+    {   /* INDOOR: the hall's floor (the writer's indoor_floor); -1, set by LoadHilFile, else */
+        extern int16_t _gHilIndoorFloor;
+        long floor = -1;
+        if (mjson_get_long((const char *)src, (int)src_size, "$.indoor_floor", &floor) > 0 &&
+            floor >= 0 && floor <= 5)
+            _gHilIndoorFloor = (int16_t)floor;
+    }
     load_team_game((const char *)src, (int)src_size,
                    "$.top_team",    (uint8_t *)&hdr->top_team);
     load_team_game((const char *)src, (int)src_size,
