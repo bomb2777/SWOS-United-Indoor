@@ -831,6 +831,8 @@ void StartPenalties(void)
     _playingPenalties = 1;
     _dontShowScorers = 1;
 
+    Indoor_ShootoutStart();     /* INDOOR: who is out, and the five takers -- before the clearing */
+
     /* Clear cards/sentaway for both teams -- a challenge keeps who was sent off (SWOS 2020's
      * StartPenalties_44/_60: a scenario's sent-off men take no penalty; NextPenalty skips them) */
     int16_t i;
@@ -849,7 +851,10 @@ void StartPenalties(void)
             sprite->sentAway = 0;
     }
 
-    NextPenalty();
+    /* INDOOR: while the players nominate their takers the first kick waits -- the penalty
+     * timer starts it once they have (game_timers.c, Indoor_Nominate) */
+    if (!(_gIndoor && g_indoorSim.nominating))
+        NextPenalty();
 }
 
 /* ---- launcher options (agent B): SWOS 2020's --improved-pitch-palette ----

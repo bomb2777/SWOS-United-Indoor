@@ -683,15 +683,269 @@ static void time_penalties_end(void);
 
 void Indoor_ParkPlayers(void)
 {
+    extern uint16_t _playingPenalties;
+    extern Sprite *_penaltyShooterSprite;
     if (!_gIndoor)
         return;
     if (_gameStatePl != ST_GAME_IN_PROGRESS)
         keeper_rule_disarm();       /* any stoppage ends it: a goal, a foul, half time */
     time_penalties_end();
     for (int16_t i = INDOOR_PLAYERS; i < 11; i++) {
-        park(_team1SpritesTable[i]);
-        park(_team2SpritesTable[i]);
+        /* (a shoot-out's taker from the bench: on the court for his kick, Indoor_ShootoutTaker) */
+        if (!(_playingPenalties && _team1SpritesTable[i] == _penaltyShooterSprite))
+            park(_team1SpritesTable[i]);
+        if (!(_playingPenalties && _team2SpritesTable[i] == _penaltyShooterSprite))
+            park(_team2SpritesTable[i]);
     }
+}
+
+/* ---- The penalty shoot-out (indoor.h) ---- */
+
+extern void Bench_IndoorSwapPlaces(TeamGeneralInfo *team, int16_t a, int16_t b);
+extern TeamGeneralInfo _topTeamData, _bottomTeamData;
+
+/* The team sheet place (0..15) of the player with this index; -1 not there. */
+static int16_t place_of(const TeamGeneralInfo *team, int16_t playerIndex)
+{
+    const TeamGame *tg = team->inGameTeamPtr;
+    for (int16_t i = 0; i < 16; i++)
+        if (tg->players[i].playerIndex == playerIndex)
+            return i;
+    return -1;
+}
+
+void Indoor_ShootoutStart(void)
+{
+    TeamGeneralInfo *teams[2] = { &_topTeamData, &_bottomTeamData };
+    if (!_gIndoor)
+        return;
+    for (int16_t t = 0; t < 2; t++) {
+        TeamGeneralInfo *team = teams[t];
+        const TeamGame *tg = team->inGameTeamPtr;
+        const int16_t n = (int16_t)(team->teamNumber == 2 ? 1 : 0);
+        uint16_t out = 0;
+        int16_t k = 0, i;
+        /* who is out: a sprite on the court sent off or sitting out (its sentAway, before
+         * StartPenalties clears it) -- the parked ones are bench players, never out */
+        for (i = 0; i < INDOOR_PLAYERS; i++) {
+            const int16_t idx = tg->players[i].playerIndex;
+            if (team->spritesTable[i]->sentAway && idx >= 0 && idx < 16)
+                out |= (uint16_t)(1u << idx);
+        }
+        g_indoorSim.takersOut[n] = out;
+        /* the five: the court's outfield players in slot order, then the bench, the keeper
+         * last (until they are nominated) */
+        for (i = 0; i < 5; i++)
+            g_indoorSim.takers[n][i] = -1;
+        g_indoorSim.keeperKicks[n] = 0;
+        for (int16_t pass = 0; pass < 2 && k < 5; pass++)
+            for (i = pass ? 0 : 1; i < (pass ? 1 : 16) && k < 5; i++) {
+                const int16_t idx = tg->players[i].playerIndex;
+                if (idx < 0 || idx >= 16 || (out & (1u << idx)) || tg->players[i].skip)
+                    continue;
+                g_indoorSim.takers[n][k++] = idx;
+            }
+#ifdef SWOS_SDL_BUILD
+        {   /* SWOS_INDOOR_TEST_TAKERS=a,b,c,d,e: both teams nominate these team sheet places
+             * (0..15), as the nomination will (a test) */
+            const char *v = getenv("SWOS_INDOOR_TEST_TAKERS");
+            int16_t pl[5], m = v ? (int16_t)sscanf(v, "%hd,%hd,%hd,%hd,%hd", &pl[0], &pl[1], &pl[2], &pl[3], &pl[4]) : 0;
+            for (i = 0; i < m && i < 5; i++)
+                if (pl[i] >= 0 && pl[i] < 16)
+                    g_indoorSim.takers[n][i] = tg->players[pl[i]].playerIndex;
+        }
+        fprintf(stderr, "[indoor] shoot-out: team %d's takers (player index) %d %d %d %d %d, out %04x\n",
+                (int)team->teamNumber, g_indoorSim.takers[n][0], g_indoorSim.takers[n][1],
+                g_indoorSim.takers[n][2], g_indoorSim.takers[n][3], g_indoorSim.takers[n][4], (unsigned)out);
+#endif
+    }
+    /* the players nominate theirs (Indoor_Nominate); the computer's five stand */
+    g_indoorSim.nominating = 0;
+#ifdef SWOS_SDL_BUILD
+    if (getenv("SWOS_INDOOR_TEST_TAKERS"))
+        return;                         /* (a test's five: no nomination) */
+#endif
+    for (int16_t t = 0; t < 2; t++) {
+        const TeamGeneralInfo *team = teams[t];
+        const int16_t n = (int16_t)(team->teamNumber == 2 ? 1 : 0);
+        if (team->playerNumber == 0)
+            continue;
+        for (int16_t i = 0; i < 5; i++)
+            g_indoorSim.takers[n][i] = -1;
+        g_indoorSim.nomCount[n] = 0;
+        g_indoorSim.nomCursor[n] = 0;
+        g_indoorSim.nomFire[n] = 1;     /* (a fire still held from the whistle is no pick) */
+        g_indoorSim.nomDir[n] = -1;
+        g_indoorSim.nomHeld[n] = 0;
+        g_indoorSim.nominating = 1;
+    }
+}
+
+/* ---- The nomination (indoor.h) ---- */
+
+static int16_t nominable(const TeamGeneralInfo *team, int16_t place)
+{
+    const int16_t n = (int16_t)(team->teamNumber == 2 ? 1 : 0);
+    const PlayerInfo *pi = &team->inGameTeamPtr->players[place];
+    return (int16_t)(place >= 0 && place < 16 && !pi->skip && pi->playerIndex >= 0 && pi->playerIndex < 16 &&
+                     !(g_indoorSim.takersOut[n] & (1u << pi->playerIndex)));
+}
+
+/* `team`'s pick at `place`: the next number, or the last one taken back. */
+static void nominate_place(const TeamGeneralInfo *team, int16_t place)
+{
+    const int16_t n = (int16_t)(team->teamNumber == 2 ? 1 : 0);
+    const int16_t idx = team->inGameTeamPtr->players[place].playerIndex;
+    int16_t *count = &g_indoorSim.nomCount[n];
+    if (!nominable(team, place))
+        return;
+    for (int16_t i = 0; i < *count; i++)
+        if (g_indoorSim.takers[n][i] == idx) {
+            if (i == *count - 1)
+                g_indoorSim.takers[n][--*count] = -1;
+            return;
+        }
+    if (*count < 5)
+        g_indoorSim.takers[n][(*count)++] = idx;
+}
+
+int16_t Indoor_Nominate(void)
+{
+    extern uint16_t _pl1Direction, _pl2Direction;
+    extern uint8_t _pl1Fire, _pl2Fire;
+    extern void Player1StatusProc(void);
+    extern void Player2StatusProc(void);
+    TeamGeneralInfo *teams[2] = { &_topTeamData, &_bottomTeamData };
+    int16_t open = 0;
+    if (!_gIndoor || !g_indoorSim.nominating)
+        return 0;
+    for (int16_t t = 0; t < 2; t++) {
+        TeamGeneralInfo *team = teams[t];
+        const int16_t n = (int16_t)(team->teamNumber == 2 ? 1 : 0);
+        int16_t dir, fire;
+        if (team->playerNumber == 0 || g_indoorSim.nomCount[n] >= 5)
+            continue;
+        if (team->playerNumber == 1) {
+            Player1StatusProc();
+            dir = (int16_t)_pl1Direction;
+            fire = _pl1Fire != 0;
+        } else {
+            Player2StatusProc();
+            dir = (int16_t)_pl2Direction;
+            fire = _pl2Fire != 0;
+        }
+#ifdef SWOS_SDL_BUILD
+        {   /* SWOS_INDOOR_TEST_NOMINATE=a,b,c,d,e: both players pick these places, one every 25
+             * frames, through the nomination itself (a test: no stick, no fire) */
+            const char *v = getenv("SWOS_INDOOR_TEST_NOMINATE");
+            int16_t pl[5];
+            if (v && sscanf(v, "%hd,%hd,%hd,%hd,%hd", &pl[0], &pl[1], &pl[2], &pl[3], &pl[4]) == 5) {
+                dir = -1;
+                fire = 0;
+                if (++g_indoorSim.nomHeld[n] >= 25) {
+                    g_indoorSim.nomHeld[n] = 0;
+                    g_indoorSim.nomCursor[n] = pl[g_indoorSim.nomCount[n]];
+                    nominate_place(team, g_indoorSim.nomCursor[n]);
+                }
+                open |= g_indoorSim.nomCount[n] < 5;
+                continue;
+            }
+        }
+#endif
+        /* UP / DOWN: a step at the press, then one every 3 frames while held after 8 */
+        if (dir == 0 || dir == 4) {
+            const int16_t step = dir == 0 ? -1 : 1;
+            int16_t move = dir != g_indoorSim.nomDir[n];
+            g_indoorSim.nomHeld[n] = move ? 0 : (int16_t)(g_indoorSim.nomHeld[n] + 1);
+            if (!move && g_indoorSim.nomHeld[n] >= 8 && (g_indoorSim.nomHeld[n] - 8) % 3 == 0)
+                move = 1;
+            if (move) {
+                int16_t c = g_indoorSim.nomCursor[n];
+                if (c + step >= 0 && c + step < 16)
+                    g_indoorSim.nomCursor[n] = (int16_t)(c + step);
+            }
+        }
+        g_indoorSim.nomDir[n] = dir;
+        if (fire && !g_indoorSim.nomFire[n])
+            nominate_place(team, g_indoorSim.nomCursor[n]);
+        g_indoorSim.nomFire[n] = fire;
+        open |= g_indoorSim.nomCount[n] < 5;
+    }
+    if (!open) {
+        g_indoorSim.nominating = 0;
+#ifdef SWOS_SDL_BUILD
+        for (int16_t n = 0; n < 2; n++)
+            fprintf(stderr, "[indoor] shoot-out: team %d nominated (player index) %d %d %d %d %d\n", (int)n + 1,
+                    g_indoorSim.takers[n][0], g_indoorSim.takers[n][1], g_indoorSim.takers[n][2],
+                    g_indoorSim.takers[n][3], g_indoorSim.takers[n][4]);
+#endif
+    }
+    return g_indoorSim.nominating;
+}
+
+const PlayerInfo *Indoor_ShootoutTakerInfo(const TeamGeneralInfo *team, int16_t k)
+{
+    const int16_t n = (int16_t)(team->teamNumber == 2 ? 1 : 0);
+    const int16_t idx = k >= 0 && k < 5 ? g_indoorSim.takers[n][k] : -1;
+    const int16_t place = idx >= 0 ? place_of(team, idx) : -1;
+    return place >= 0 ? &team->inGameTeamPtr->players[place] : 0;
+}
+
+Sprite *Indoor_ShootoutTaker(TeamGeneralInfo *team, int16_t attempt)
+{
+    const int16_t n = (int16_t)(team->teamNumber == 2 ? 1 : 0);
+    int16_t idx = -1, place, i;
+    if (!_gIndoor || attempt < 0)
+        return 0;
+    /* the keepers back in goal: either of them may have kicked from a parked slot */
+    {
+        TeamGeneralInfo *teams[2] = { &_topTeamData, &_bottomTeamData };
+        for (i = 0; i < 2; i++) {
+            const int16_t m = (int16_t)(teams[i]->teamNumber == 2 ? 1 : 0);
+            if (g_indoorSim.keeperKicks[m]) {
+                Bench_IndoorSwapPlaces(teams[i], 0, g_indoorSim.keeperKicks[m]);
+                g_indoorSim.keeperKicks[m] = 0;
+            }
+        }
+    }
+    for (i = 0; i < 5 && idx < 0; i++)          /* (his turn; a gap left by none: the next) */
+        idx = g_indoorSim.takers[n][(attempt + i) % 5];
+    place = idx >= 0 ? place_of(team, idx) : -1;
+    if (place < 0)
+        return 0;                               /* (no taker: the game's own order) */
+    if (place > 10 || place == 0) {
+        /* on the bench without a sprite: into the parked slot whose player takes none, the
+         * last such -- slot 10 unless he is one of the five. The keeper too: slot 0 is the
+         * keeper's to the game, which never walks him to the spot -- he goes back in goal
+         * before the next kick (above). */
+        int16_t slot = -1;
+        for (i = 10; i >= INDOOR_PLAYERS && slot < 0; i--) {
+            const int16_t other = team->inGameTeamPtr->players[i].playerIndex;
+            int16_t taker = 0;
+            for (int16_t j = 0; j < 5; j++)
+                taker |= g_indoorSim.takers[n][j] == other;
+            if (!taker)
+                slot = i;
+        }
+        if (slot < 0)
+            slot = 10;
+        Bench_IndoorSwapPlaces(team, slot, place);
+        if (place == 0)
+            g_indoorSim.keeperKicks[n] = slot;
+        place = slot;
+    }
+    if (place >= INDOOR_PLAYERS) {              /* a parked sprite: onto the court for his kick */
+        Sprite *s = team->spritesTable[place];
+        s->sentAway = 0;
+        s->x.s.i = s->destX = 336;              /* (with the others, in the centre circle) */
+        s->y.s.i = s->destY = 449;
+        s->x.s.frac = s->y.s.frac = 0;
+    }
+#ifdef SWOS_SDL_BUILD
+    fprintf(stderr, "[indoor] shoot-out: team %d, kick %d by player index %d (place %d)\n",
+            (int)team->teamNumber, (int)attempt + 1, (int)idx, (int)place);
+#endif
+    return team->spritesTable[place];
 }
 
 /* The outdoor player whose place an indoor one takes at a restart (kick-off, free kick,

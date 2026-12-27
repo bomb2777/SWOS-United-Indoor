@@ -485,7 +485,9 @@ void UpdateGameTimersAndCameraBreakMode(void)
 
     /* --- Penalty timer --- */
     if (_playingPenalties != 0) {
-        if (_gameState != ST_PENALTIES) {
+        if (_gameState != ST_PENALTIES && Indoor_Nominate()) {
+            /* INDOOR: the first kick waits for both players' five (indoor.c) */
+        } else if (_gameState != ST_PENALTIES) {
             _penaltiesTimer += 1;
             if (_penaltiesTimer == _gsPenaltyTimer)   /* GS_110_100 */
                 NextPenalty();

@@ -353,6 +353,11 @@ int32_t NetplayMatch_IsLive(void)
     return (s_np.mode == NETPLAY_MATCH_P2P && s_np.live) || s_np.mode == NETPLAY_MATCH_RESIM;
 }
 
+int32_t NetplayMatch_LocalPlayer(void)
+{
+    return s_np.mode == NETPLAY_MATCH_P2P && s_np.live ? s_np.player : 0;
+}
+
 /* A frame GGPO re-simulates is being played (cbAdvance): the mods' match hooks are not told it
  * (src/mod_match.c ModMatch_Quiet) -- it is played again, not for the first time. */
 static int32_t s_resimulating;

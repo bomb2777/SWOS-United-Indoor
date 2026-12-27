@@ -430,6 +430,16 @@ setup_next:
         int16_t idx = *shooterIdx;
         _penaltyShooterSprite = _bottomTeamData.spritesTable[idx];
     }
+    {   /* INDOOR: the team's five, the bench's too (indoor.c); outdoors NULL, the above stands */
+        const int16_t attempt = _bottomTeamData.teamNumber == 1 ? _team1PenaltyAttempts : _team2PenaltyAttempts;
+        Sprite *taker = Indoor_ShootoutTaker(&_bottomTeamData, attempt);
+        if (taker) {
+            _penaltyShooterSprite = taker;
+            /* the counter: the board's row of this taker, 10 for the first of the five .. 6 for
+             * the fifth (mod_match.c ModApi_ShootoutTaker); it decides nothing else indoors */
+            *shooterIdx = (int16_t)(10 - attempt % 5);
+        }
+    }
 
     /* Increment attempt counter for the appropriate team */
     if (_bottomTeamData.teamNumber == 1)

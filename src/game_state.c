@@ -12,6 +12,10 @@
 #include "display.h"    /* _screen_width, WIDE_MARGIN — center the in-match HUD in widescreen */
 #include "dos_mode.h"   /* _gDosView: the DOS release places the match clock differently */
 #include "stoppage.h"   /* a world's stoppage time */
+#ifdef SWOS_SDL_BUILD
+#include <stdlib.h>     /* getenv: SWOS_INDOOR_TEST_PENS */
+#include <string.h>
+#endif
 
 /* ---- External globals ---- */
 extern uint16_t _isGoalAttempt;
@@ -907,6 +911,17 @@ check_game_end:
      * uint32_t comparison sees the correct byte pattern. */
     if (_gameTime == HOST_TO_BE32(0x00000001))
         BumpPlayersLastPlayedHalfAtHalfStart();
+#ifdef SWOS_SDL_BUILD
+    {   /* (test: SWOS_INDOOR_TEST_PENS=now -- at minute 1 the clock jumps to 40, so the full
+         * time below sends the match to penalties at once; both games must have it online) */
+        const char *pens = getenv("SWOS_INDOOR_TEST_PENS");
+        if (_gIndoor && pens && !strcmp(pens, "now") && _gameTime == HOST_TO_BE32(0x00000001)) {
+            GAMETIME_HUNDREDS = 0;
+            GAMETIME_TENS = 4;
+            GAMETIME_ONES = 0;
+        }
+    }
+#endif
 
     /* Minute 46: mark second-half start (INDOOR 21) */
     if (_gameTime == HOST_TO_BE32(INDOOR_OR(0x00000406, 0x00000201)))
@@ -940,6 +955,12 @@ check_game_end:
         _statsTeam2GoalsCopy = _statsTeam2Goals;
 
         d0u = _team1TotalGoals;
+#ifdef SWOS_SDL_BUILD
+        if (_gIndoor && getenv("SWOS_INDOOR_TEST_PENS")) {  /* (test: straight to penalties, indoor.h) */
+            _extraTimeState = 0;
+            d0u = _team2TotalGoals;
+        }
+#endif
         if (d0u != _team2TotalGoals)
             goto not_draw;
 

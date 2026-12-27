@@ -120,6 +120,9 @@ int32_t     NetplayMatch_Frame(void);
  * through the same session). The pre-match prompts are skipped for one, the way
  * they are for the replay rig and for arcade mode. */
 int32_t     NetplayMatch_IsLive(void);
+/* The player (1, 2) this machine plays in a live match, 0 otherwise -- for what a screen shows
+ * only (the indoor shoot-out's nomination: each player sees his own list). */
+int32_t     NetplayMatch_LocalPlayer(void);
 /* The connection now, for an overlay (ModApi_NetStats): 0 when no live match is on. */
 int32_t     NetplayMatch_Stats(int32_t *pingMs, int32_t *jitterMs, int32_t *localX10, int32_t *remoteX10,
                                int32_t *delay, uint32_t *rollbacks, uint32_t *holds, uint32_t *frame,

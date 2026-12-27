@@ -36,6 +36,7 @@
 #include "netplay_match.h"   /* NetplayMatch_IsLive: an online match's shoot-out */
 #endif
 
+#include "indoor.h"         /* INDOOR: the shoot-out board's five takers */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -987,7 +988,9 @@ ModKeeperDive g_modKeeperDive = { 0, 0, 0, KEEPER_HEIGHT_NORMAL, 2, 6, -1 };
 static int32_t online_shootout(void)
 {
 #ifdef SWOS_NETPLAY
-    return !s_mm.active && _playingPenalties && NetplayMatch_IsLive();
+    /* (INDOOR: not while the players nominate their takers -- the board would show the
+     * kicking side's picks to both, and over the list: indoor.c Indoor_Nominate) */
+    return !s_mm.active && _playingPenalties && NetplayMatch_IsLive() && !(_gIndoor && g_indoorSim.nominating);
 #else
     return 0;
 #endif
@@ -1169,7 +1172,9 @@ int32_t ModApi_ShootoutTaker(int32_t side, int32_t shooter, char *name, int32_t 
     TeamGeneralInfo *t = team_by_number(side + 1);
     if (!t->spritesTable || !t->spritesTable[shooter])
         return 0;
-    const PlayerInfo *p = GetPlayerPointerFromShirtNumber(t->spritesTable[shooter], t);
+    /* INDOOR: the five nominated, rows 10 (the first) .. 6; no more rows (indoor.h) */
+    const PlayerInfo *p = _gIndoor ? (shooter >= 6 ? Indoor_ShootoutTakerInfo(t, (int16_t)(10 - shooter)) : NULL)
+                                   : GetPlayerPointerFromShirtNumber(t->spritesTable[shooter], t);
     if (!p)
         return 0;
     if (name && cap > 0)

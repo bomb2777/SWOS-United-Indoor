@@ -40,6 +40,7 @@
 #include "match_sim.h"
 #include "player_anim.h"
 #include "player_sprites.h"
+#include "swos_io.h"    /* swos_io_snprintf: the shoot-out nomination's lines */
 #include "display.h"    /* _screen_width — widescreen bench-camera fix (no-op on Amiga) */
 #ifdef SWOS_SDL_BUILD
 #include <stdio.h>
@@ -1473,6 +1474,37 @@ static void checkForThrowInAndGoalkeepersBall(void)
     CheckIfGoalkeeperClaimedTheBall();
 }
 
+/* INDOOR, the penalty shoot-out: places `a` and `b` of `team` swap players -- a taker on the
+ * bench brought into a parked slot for his kick (indoor.c Indoor_ShootoutTaker). The players'
+ * data and names as a substitution swaps them (aiReplaceInjuredPlayer), the sprites stay. */
+void Bench_IndoorSwapPlaces(TeamGeneralInfo *team, int16_t a, int16_t b)
+{
+    TeamGame *tg = team->inGameTeamPtr;
+    const uintptr_t oldBenchTeam = _benchTeam, oldBenchGame = _benchTeamGame;
+    _benchTeam = (uintptr_t)team;
+    _benchTeamGame = (uintptr_t)tg;
+    SwapPlayerNameData((uint16_t)a, (uint16_t)b);
+    {
+        PlayerInfo *pa = LongBench_Player(tg, (uint16_t)a), *pb = LongBench_Player(tg, (uint16_t)b);
+        const PlayerInfo tmp = *pa;
+        *pa = *pb;
+        *pb = tmp;
+    }
+    if (tg->markedPlayer == a)
+        tg->markedPlayer = b;
+    else if (tg->markedPlayer == b)
+        tg->markedPlayer = a;
+#ifdef SWOS_SDL_BUILD
+    {   /* the recording: these two places swapped players, as a substitution says */
+        extern void ReplayRec_Swap(int32_t team, int32_t a, int32_t b);
+        ReplayRec_Swap(team->teamNumber, a, b);
+    }
+#endif
+    InitializePlayerSpriteFrameIndices();
+    _benchTeam = oldBenchTeam;
+    _benchTeamGame = oldBenchGame;
+}
+
 /* ================================================================
  * substitutePlayer (SWOS2.s line 12712)
  * ================================================================ */
@@ -2190,12 +2222,95 @@ static void draw_bench_occupants_only(void)
     _initialSubsState = savedInitial;
 }
 
+/* INDOOR, the shoot-out's nomination (indoor.c Indoor_Nominate): each player's list of his
+ * whole team sheet, in the substitutes menu's look and his kit's colours -- the cursor's row lit,
+ * a pick's number (1-5) at its left, a red card on one who may not kick. Online each player sees
+ * his own only; on one screen both, the first team left, the second right. Drawing only. */
+static void draw_nomination_list(const TeamGeneralInfo *team, uint16_t x)
+{
+    const TeamGame *tg = team->inGameTeamPtr;
+    uint8_t *chars = (uint8_t *)_smallCharsTable;
+    const int16_t n = (int16_t)(team->teamNumber == 2 ? 1 : 0);
+    uint16_t kit[9] = { (uint16_t)tg->prShirtCol, (uint16_t)tg->prStripesCol, (uint16_t)tg->prShortsCol,
+                        (uint16_t)tg->prSocksCol, 3, 1, 3, 1, 0xFFFF };
+    uint16_t bg, lit, frame, y = 24;
+    int16_t i, k;
+    uint8_t buf[24];
+    {   /* (the substitutes menu's colours: drawSubstitutesMenu) */
+        const uint16_t *c = kit;
+        do { bg = *c++; } while (bg == 2 || bg == 15);
+        c = kit;
+        do { lit = *c++; } while (lit == 2 || lit == 15 || lit == bg);
+        c = kit;
+        do { frame = *c++; } while (frame == bg || frame == lit);
+    }
+    FillRectangle((uint16_t)(x + 2), (uint16_t)(y + 2), 126, 11, 8);
+    FillRectangle(x, y, 126, 11, frame);
+    FillRectangle((uint16_t)(x + 1), (uint16_t)(y + 1), 124, 9, lit);
+    swos_io_snprintf((char *)buf, sizeof buf, "PENALTY TAKERS %d/5", (int)g_indoorSim.nomCount[n]);
+    DrawMenuTextCentered((uint16_t)(x + 63), (uint16_t)(y + 2), 2, buf, chars);
+    for (i = 0; i < 16; i++) {
+        const PlayerInfo *pi = &tg->players[i];
+        const uint16_t ry = (uint16_t)(y + 13 + i * 10);
+        int16_t pick = 0;
+        if (pi->skip && pi->playerIndex < 0)
+            continue;
+        for (k = 0; k < g_indoorSim.nomCount[n]; k++)
+            if (g_indoorSim.takers[n][k] == pi->playerIndex)
+                pick = (int16_t)(k + 1);
+        FillRectangle((uint16_t)(x + 2), (uint16_t)(ry + 2), 126, 10, 8);
+        FillRectangle(x, ry, 126, 10, frame);
+        FillRectangle((uint16_t)(x + 1), (uint16_t)(ry + 1), 124, 8,
+                      i == g_indoorSim.nomCursor[n] ? lit : bg);
+        if (pick) {
+            buf[0] = (uint8_t)('0' + pick);
+            buf[1] = 0;
+            DrawMenuTextCentered((uint16_t)(x + 6), (uint16_t)(ry + 2), 2, buf, chars);
+        } else if (pi->playerIndex >= 0 && pi->playerIndex < 16 &&
+                   (g_indoorSim.takersOut[n] & (1u << pi->playerIndex))) {
+            DrawSprite16Pixels(SPR_RED_CARD_SMALL, (uint16_t)(x + 2), ry);
+        }
+        swos_io_snprintf((char *)buf, sizeof buf, "%d", (int)(uint8_t)pi->shirtNumber);
+        DrawMenuTextCentered((uint16_t)(x + 19), (uint16_t)(ry + 2), 2, buf, chars);
+        for (k = 0; k < 14 && pi->shortName[k]; k++)
+            buf[k] = (uint8_t)pi->shortName[k];
+        buf[k] = 0;
+        DrawMenuText((uint16_t)(x + 28), (uint16_t)(ry + 2), 2, buf, chars);
+    }
+}
+
+static void draw_nomination(void)
+{
+    extern TeamGeneralInfo _topTeamData, _bottomTeamData;
+    const TeamGeneralInfo *teams[2] = { &_topTeamData, &_bottomTeamData };
+    int32_t local = 0;
+    if (!_gIndoor || !g_indoorSim.nominating)
+        return;
+#ifdef SWOS_NETPLAY
+    {
+        extern int32_t NetplayMatch_LocalPlayer(void);
+        local = NetplayMatch_LocalPlayer();
+    }
+#endif
+    for (int16_t t = 0; t < 2; t++) {
+        const TeamGeneralInfo *team = teams[t];
+        const int16_t n = (int16_t)(team->teamNumber == 2 ? 1 : 0);
+        if (team->playerNumber == 0 || g_indoorSim.nomCount[n] >= 5 || (local && team->playerNumber != local))
+            continue;
+        /* (the middle of the court, empty while nobody kicks; two lists side by side on one screen) */
+        const int16_t both = !local && _topTeamData.playerNumber && _bottomTeamData.playerNumber;
+        const int16_t mid = (int16_t)(_screen_width / 2 - 64);
+        draw_nomination_list(team, (uint16_t)(!both ? mid : team->teamNumber == 1 ? mid - 68 : mid + 68));
+    }
+}
+
 void __attribute__((used, externally_visible))
 DrawBenchAndSubsMenu(void)
 {
     uint16_t d0, d1, d2;
 
     Indoor_DrawPenaltyCards();      /* INDOOR: a small red card over a player sitting out */
+    draw_nomination();              /* INDOOR: the shoot-out's penalty takers, picked */
 
     if (_inSubstitutesMenu != 0)
         goto draw_bench;
