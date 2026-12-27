@@ -422,7 +422,9 @@ static void showOrHidePlayMatchButton(void) {
 
         nonCareerAvailPlayersLimit:
             {
-                uint32_t apR2 = GetNumberOfAvailablePlayers((uint8_t *)team, _playMatchExcludeFlags, 11);
+                /* (the first 11 start; INDOOR the first 6 -- the rest of its 11 is the bench) */
+                uint32_t apR2 = GetNumberOfAvailablePlayers((uint8_t *)team, _playMatchExcludeFlags,
+                                                            Indoor_FirstBenchSlot());
                 uint16_t disabled3 = (uint16_t)(apR2 >> 16);
                 {
                     /* SWOS 2020's ShowOrHidePlayMatchButton_200: a challenge plays with men sent
