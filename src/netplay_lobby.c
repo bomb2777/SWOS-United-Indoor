@@ -940,6 +940,16 @@ static void assemble_match(void)
         }
         _selectedTeams[p] = team;
     }
+    if (lobby_indoor()) {
+        /* INDOOR, as SWOS United's rule outdoors: USER A player 1's, B player 2's (above), the
+         * rest the host's -- here its indoor USER tactics, A or B too for a player who brought
+         * none -- all six sent in the match setup, so both machines have the same A-F
+         * (indoor.c online_user_tactics). The host's own are given back after the match
+         * (NetplayLobby_RestoreTactics: save_tactics above kept them). */
+        for (p = 0; p < 6; p++)
+            if (p >= 2 || !lobby_user_indoor(s_lobby.players[p].tactic))
+                memcpy(tactic_slot(p), Indoor_UserTactic(INDOOR_TACTICS + p), TACTIC_BYTES);
+    }
     /* THE SAME TEAM ON BOTH SIDES. A match finds a team by its NUMBER -- country and
      * ordinal -- whenever it wants a player (InitInGameTeamStructure -> GetPlayerAtIndex
      * -> GetTeamPointer, which takes the first selected team with that number), so two
