@@ -293,31 +293,36 @@ TeamTactics *Indoor_UserTactic(int32_t tactic)
     return &s_indoorUser[Indoor_IsUserTactic(tactic) ? tactic - INDOOR_TACTICS : 0];
 }
 
-/* An online match: the two sides' USER tactics came in USER A and B (outdoor slots, in the
- * match setup); indoor USER A/B take them for the match, this player's own kept. */
-static TeamTactics s_ownUser[2];
+/* An online match: indoor USER A-F are the match setup's six USER slots, the same on both
+ * machines -- A player 1's own tactic, B player 2's, the rest the host's (netplay_lobby.c
+ * assemble_match: SWOS United's rule outdoors). Until 2026-12-28 only A and B were, for a side
+ * that brought its own, and C-F (and the other of A/B) were each machine's own: a switch to one
+ * during the match played two different tactics, and the games went out of step (crom1).
+ * This player's own six kept, and given back after the match. */
+static TeamTactics s_ownUser[INDOOR_USER_TACTICS];
 static int16_t     s_ownUserKept;
 
 static void online_user_tactics(TeamFileEx *team1, TeamFileEx *team2)
 {
-    extern uint8_t _teamTacticsUSERA[], _teamTacticsUSERB[];
-    TeamFileEx *teams[2] = { team1, team2 };
-    uint8_t *carried[2] = { _teamTacticsUSERA, _teamTacticsUSERB };
+    extern uint8_t _teamTacticsUSERA[], _teamTacticsUSERB[], _teamTacticsUSERC[], _teamTacticsUSERD[],
+                   _teamTacticsUSERE[], _teamTacticsUSERF[];
+    uint8_t *carried[INDOOR_USER_TACTICS] = { _teamTacticsUSERA, _teamTacticsUSERB, _teamTacticsUSERC,
+                                              _teamTacticsUSERD, _teamTacticsUSERE, _teamTacticsUSERF };
+    (void)team1; (void)team2;
     indoor_user_make();
-    for (int16_t p = 0; p < 2; p++) {
-        if (!teams[p] || teams[p]->team.tactics != INDOOR_TACTICS + p)
-            continue;
-        if (!s_ownUserKept) {
-            memcpy(s_ownUser, s_indoorUser, sizeof s_ownUser);
-            s_ownUserKept = 1;
-        }
+    if (!s_ownUserKept) {
+        memcpy(s_ownUser, s_indoorUser, sizeof s_ownUser);
+        s_ownUserKept = 1;
+    }
+    for (int16_t p = 0; p < INDOOR_USER_TACTICS; p++) {
         memcpy(&s_indoorUser[p], carried[p], sizeof s_indoorUser[p]);
         s_indoorUser[p].ballOutOfPlayTactics = (uint8_t)(INDOOR_TACTICS + p);
-#ifdef SWOS_SDL_BUILD
-        fprintf(stderr, "[indoor] online: side %d plays its own tactic %.9s (indoor USER %c)\n",
-                p + 1, (const char *)s_indoorUser[p].name, 'A' + p);
-#endif
     }
+#ifdef SWOS_SDL_BUILD
+    fprintf(stderr, "[indoor] online: USER A-F from the match setup: %.9s, %.9s, %.9s, %.9s, %.9s, %.9s\n",
+            (const char *)s_indoorUser[0].name, (const char *)s_indoorUser[1].name, (const char *)s_indoorUser[2].name,
+            (const char *)s_indoorUser[3].name, (const char *)s_indoorUser[4].name, (const char *)s_indoorUser[5].name);
+#endif
 }
 
 static void online_user_tactics_back(void)
@@ -1485,6 +1490,43 @@ static void glass_reselect(void)
     }
 }
 
+/* A ball at a player's feet (his team's playerHasBall, update_players.c) on the floor: dribbled
+ * against the glass it slides along it, the way into the glass taken off, the rest kept, no
+ * bounce. Bounced as a kick, it came back to him, he ran into it and pushed it at the glass
+ * again -- the ball shook, stopped, and ended up behind him (the owner, 2026-12-28). */
+/* The ball's speed along the glass once it slides: the part of its way (to its dest, as it
+ * came: `along` the share along the wall, `across` into it) that goes along -- the player at
+ * its feet keeps only that part of his run there too, so the two go on side by side. Its full
+ * speed along the glass ran it out of his feet, he caught it, touched it on, it ran out again
+ * (the owner, 2026-12-28). */
+static int16_t slide_speed(int16_t speed, int32_t along, int32_t across)
+{
+    int32_t len2 = along * along + across * across, r = 0, bit = 1 << 30;
+    if (along < 0)
+        along = -along;
+    if (len2 <= 0)
+        return speed;
+    while (bit > len2)                  /* (an integer square root, for the way's length) */
+        bit >>= 2;
+    while (bit) {
+        if (len2 >= r + bit) {
+            len2 -= r + bit;
+            r = (r >> 1) + bit;
+        } else {
+            r >>= 1;
+        }
+        bit >>= 2;
+    }
+    return r > 0 ? (int16_t)((int32_t)speed * along / r) : speed;
+}
+
+static int16_t dribbled(const Sprite *ball)
+{
+    extern TeamGeneralInfo _topTeamData, _bottomTeamData;
+    return (int16_t)(_gameStatePl == ST_GAME_IN_PROGRESS && ball->z.s.i <= 3 &&
+                     (_topTeamData.playerHasBall || _bottomTeamData.playerHasBall));
+}
+
 int16_t Indoor_BallAtWall(Sprite *ball, int32_t savedX, int32_t savedY)
 {
     int16_t bx = ball->x.s.i;
@@ -1507,13 +1549,27 @@ int16_t Indoor_BallAtWall(Sprite *ball, int32_t savedX, int32_t savedY)
             if ((sy < INDOOR_TOP || sy > INDOOR_BOTTOM) && sx - 1 >= 296 && sx - 1 <= 372)
                 return 1;
         }
-        mirror_dest(&ball->destY, savedY);
-        hit = 1;
+        if (dribbled(ball)) {           /* (along an end's glass: its y held, its x goes on) */
+            ball->speed = slide_speed(ball->speed, ball->destX - (int16_t)(savedX >> 16),
+                                      ball->destY - (int16_t)(savedY >> 16));
+            ball->y.raw = savedY;
+            ball->destY = (int16_t)(savedY >> 16);
+        } else {
+            mirror_dest(&ball->destY, savedY);
+            hit = 1;
+        }
     }
     if (bx < INDOOR_LEFT || bx > INDOOR_RIGHT) {
-        mirror_dest(&ball->destX, savedX);
-        hit = 1;
-        side = 1;
+        if (dribbled(ball)) {           /* (along a side's glass: its x held, its y goes on) */
+            ball->speed = slide_speed(ball->speed, ball->destY - (int16_t)(savedY >> 16),
+                                      ball->destX - (int16_t)(savedX >> 16));
+            ball->x.raw = savedX;
+            ball->destX = (int16_t)(savedX >> 16);
+        } else {
+            mirror_dest(&ball->destX, savedX);
+            hit = 1;
+            side = 1;
+        }
     }
     if (hit) {
         mark_glass(ball, side);         /* (before its speed is cut) */
