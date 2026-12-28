@@ -2380,8 +2380,9 @@ void LoadTactics(void)
     if (Asset_PromptInsertSaveDiskDf0(_aLoadEditedTact) != 0)
         goto end;
 
-    /* Only tactics files in this list: the others could only be refused ("NOT A TACTICS FILE"). */
-    FileIo_ListOnly(0x2E544143u, 0x2E544143u); /* '.TAC' */
+    /* Only tactics files in this list: the others could only be refused ("NOT A TACTICS FILE").
+     * INDOOR: its own, .ITC -- with .TAC alone the list was empty there (the owner, 2026-12-28). */
+    FileIo_ListOnly(Indoor_TacticsExt(), Indoor_TacticsExt()); /* '.TAC' (INDOOR: '.ITC') */
     {
         const int16_t r = GetFilenameAndExtension(0, _aLoadEditedTact, _aLoadEditedTact);
         FileIo_ListOnly(0, 0);
