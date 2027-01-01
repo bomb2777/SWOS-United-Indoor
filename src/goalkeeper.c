@@ -511,6 +511,12 @@ end_shootout:
 void __attribute__((used, externally_visible))
 GoalkeeperClaimedTheBall(Sprite *keeper, Sprite *ball, TeamGeneralInfo *team)
 {
+    /* INDOOR: a ball behind the goal line is in the net -- a goal, whose restart decides what
+     * comes next. A keeper who reached it there (a ball over him into the goal) took it in his
+     * hands after the goal had counted: no kick-off, the match went on from his hands (the
+     * owner, 2026-12-29). */
+    if (_gIndoor && Indoor_BallInNet(ball))
+        return;
     _lastPlayerBeforeGoalkeeper = _lastPlayerPlayed;
     _lastTeamScored = _lastTeamPlayed;
 

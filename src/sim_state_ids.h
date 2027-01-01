@@ -4,7 +4,7 @@
 #ifndef SIM_STATE_IDS_H
 #define SIM_STATE_IDS_H
 
-#define SIM_ANIM_TABLE_COUNT 33
+#define SIM_ANIM_TABLE_COUNT 34
 #define SIM_ANIM_TABLES(X) \
     X(AnimTable, _aboutToThrowInAnimTable) \
     X(AnimTable, _goalieCatchingBallAnimTable) \
@@ -12,6 +12,7 @@
     X(AnimTable, _goalieDiveHighHoldAnimTable) \
     X(AnimTable, _goalieDiveLandAnimTable) \
     X(AnimTable, _goalieGoalKickAnimTable) \
+    X(AnimTable, _indoorKeeperTackledAnimTable) \
     X(AnimTable, _jumpHeaderAttemptAnimTable) \
     X(AnimTable, _jumpHeaderHitAnimTable) \
     X(AnimTable, _leftGoalieJumpingHighAnimTable) \
@@ -40,7 +41,7 @@
     X(AnimTable, _throwInKickAnimTable) \
     X(AnimTable, _throwInPassAnimTable) \
 
-#define SIM_FRAME_ARRAY_COUNT 268
+#define SIM_FRAME_ARRAY_COUNT 276
 #define SIM_FRAME_ARRAYS(X) \
     X(int16_t, _aboutToThrowInTeam1DownFrames, 7) \
     X(int16_t, _aboutToThrowInTeam1DownLeftFrames, 7) \
@@ -128,6 +129,14 @@
     X(int16_t, _goalkeeperRunningUpRightTeam2, 5) \
     X(int16_t, _goalkeeperRunningUpTeam1, 5) \
     X(int16_t, _goalkeeperRunningUpTeam2, 5) \
+    X(int16_t, _indoorKeeper1DownLeftDown, 8) \
+    X(int16_t, _indoorKeeper1DownLeftUp, 8) \
+    X(int16_t, _indoorKeeper1DownRightDown, 8) \
+    X(int16_t, _indoorKeeper1DownRightUp, 8) \
+    X(int16_t, _indoorKeeper2DownLeftDown, 8) \
+    X(int16_t, _indoorKeeper2DownLeftUp, 8) \
+    X(int16_t, _indoorKeeper2DownRightDown, 8) \
+    X(int16_t, _indoorKeeper2DownRightUp, 8) \
     X(int16_t, _jumpHeaderAttemptTeam1DownFrames, 8) \
     X(int16_t, _jumpHeaderAttemptTeam1DownLeftFrames, 8) \
     X(int16_t, _jumpHeaderAttemptTeam1DownRightFrames, 8) \

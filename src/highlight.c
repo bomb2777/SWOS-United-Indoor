@@ -1045,6 +1045,7 @@ sprite_decode:
 
             sx = worldX - (int32_t)Render_CameraX() - _menu_draw_x_offset;
             sy = worldY - (int32_t)Render_CameraY();
+            Indoor_ReplaySprite((uint16_t)sprIdx, (int16_t)worldX, (int16_t)worldY);   /* INDOOR: the net */
             {   /* (a mod's own drawing of it in its place: the blit adds _menu_draw_x_offset) */
                 extern int32_t ModHooks_ReplaySpriteDraw(uint16_t, int16_t, int16_t, int16_t, int16_t);
                 extern uintptr_t SmoothReplay_Begin(uint16_t image, int16_t col, int16_t y, int more);

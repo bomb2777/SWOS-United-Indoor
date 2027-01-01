@@ -223,6 +223,10 @@ PlayerTackled(Sprite *player, TeamGeneralInfo *team)
         if (ModMatch_NoInjuries())
             goto set_tackled;
     }
+    /* INDOOR: a keeper brought down outside his box is not injured -- the injured roll has no
+     * keeper's pictures (_plInjuredAnimTable: none, a panic) */
+    if (_gIndoor && (uint16_t)player->playerOrdinal == 1)
+        goto set_tackled;
     /* Training game: 25% chance of any injury processing */
     if (_trainingGame != 0) {
         roll = Rand();
@@ -304,6 +308,16 @@ apply_injury:
 set_tackled:
     player->playerState = (uint8_t)PL_TACKLED;
     player->playerDownTimer = (int8_t)0x32;
+    /* INDOOR: a keeper (tackled outside his box) goes down as in a low dive and lies there --
+     * the tackled table has no keeper's pictures (its 20 slots end before his: past them his were
+     * the next table's, the other team's kit, the owner's testers 2026-12-29; the dive's landing,
+     * tried next, only crouched: "he just stands", 2026-12-30) */
+    if (_gIndoor && (uint16_t)player->playerOrdinal == 1) {
+        extern AnimTable _indoorKeeperTackledAnimTable;
+        player->playerDownTimer = (int8_t)75;       /* (on the ground twice as long: sprite_data.c) */
+        SetPlayerAnimationTable(&_indoorKeeperTackledAnimTable, player);
+        return;
+    }
     SetPlayerAnimationTable((AnimTable *)&_playerTackledAnimTable, player);
 }
 
@@ -540,8 +554,9 @@ PlayerTacklingTestFoul(Sprite *player, TeamGeneralInfo *team)
     if (distSq > 32)
         return;
 
-    /* If victim is goalkeeper (ordinal 1), just slow down tackler */
-    if ((uint16_t)victim->playerOrdinal == 1) {
+    /* If victim is goalkeeper (ordinal 1), just slow down tackler -- INDOOR only in his box:
+     * outside it he plays as an outfield player and is tackled as one (Indoor_KeeperInBox) */
+    if ((uint16_t)victim->playerOrdinal == 1 && (!_gIndoor || Indoor_KeeperInBox(victim))) {
         player->speed = (int16_t)((uint16_t)player->speed >> 1);
         player->speed = (int16_t)((uint16_t)player->speed >> 1);
         player->speed = (int16_t)((uint16_t)player->speed | 1);
@@ -602,7 +617,8 @@ its_a_foul:
     if (getenv("SWOS_TEST_RED_EVERY_FOUL") || getenv("SWOS_TEST_INJURE_EVERY_FOUL"))
         fprintf(stderr, "[test] foul: team %d (cards disallowed %d, training %d)\n", (int)team->teamNumber,
                 (int)_cardsDisallowed, (int)_trainingGame);
-    if (getenv("SWOS_TEST_INJURE_EVERY_FOUL") && victim->injuryLevel == 0) {
+    if (getenv("SWOS_TEST_INJURE_EVERY_FOUL") && victim->injuryLevel == 0 &&
+        !(_gIndoor && (uint16_t)victim->playerOrdinal == 1)) {     /* (INDOOR: never a keeper, PlayerTackled) */
         /* (test: SWOS_TEST_INJURE_EVERY_FOUL=1 -- the fouled player injured, the lightest injury,
          *  as PlayerTackled's apply_injury does it and within the team's allowance: World 2026-27's
          *  CPU injuries and AI INJURY SUBS, Playa 2026-12-03) */
@@ -769,11 +785,12 @@ GoalkeeperCaughtTheBall(Sprite *keeper, TeamGeneralInfo *team)
     keeper->destX = _ballNextGroundX;
     keeper->destY = _ballNextYGroundY;
 
-    /* Clamp Y destination to pitch bounds */
-    if (keeper->destY < 137)
-        keeper->destY = (int16_t)137;
-    if (keeper->destY >= 761)
-        keeper->destY = (int16_t)761;
+    /* Clamp Y destination to pitch bounds -- INDOOR its goal lines (8 in front of each, as
+     * outdoors: 137 of 129, 761 of 769): with the outdoor ones a keeper caught behind the line */
+    if (keeper->destY < INDOOR_GY(137))
+        keeper->destY = (int16_t)INDOOR_GY(137);
+    if (keeper->destY >= INDOOR_GY(761))
+        keeper->destY = (int16_t)INDOOR_GY(761);
 }
 
 /* ========================================================================
@@ -871,6 +888,39 @@ TestFoulForPenaltyAndFreeKick(Sprite *victim, TeamGeneralInfo *team)
 
     vx = victim->x.s.i;
     vy = victim->y.s.i;
+
+    /* INDOOR: the team foul counted; from the 6th in a half, outside the box (a penalty there
+     * as ever), a direct kick from the 10 m mark -- or from the foul's spot, nearer the goal
+     * -- as a penalty's shot: no wall, everyone but the keeper behind the ball (indoor.h) */
+    if (Indoor_TeamFoul(team)) {
+        const int16_t top = team == &_topTeamData;
+        const int16_t inBox = top ? (vy <= INDOOR_Y(216) && vx >= INDOOR_X(193) && vx <= INDOOR_X(478))
+                                  : (vy >= INDOOR_Y(682) && vx >= INDOOR_X(193) && vx <= INDOOR_X(478));
+        if (!inBox) {
+            const int16_t mark = (int16_t)(top ? INDOOR_TOP + INDOOR_TEN_METRE : INDOOR_BOTTOM - INDOOR_TEN_METRE);
+            const int16_t nearer = top ? vy < mark : vy > mark;
+            _cameraDirection = top ? 0 : 4;
+            /* A player's kicker takes it as a free kick without a wall -- every way, a shot or a
+             * pass, as he likes (the owner, 2027-01-01: the penalty's kick only ever went forward,
+             * and from the side he could never shoot at the goal); one not at the goal is a free
+             * kick against (Indoor_ParkPlayers). The computer's keeps the penalty's kick: it picks
+             * a way at random among the allowed (ai.c), and from a free kick it would pass. */
+            if (team->opponentsTeam->playerNumber) {
+                _gameState = ST_FOUL;
+                _playerTurnFlags = 0xFF;
+            } else {
+                _gameState = ST_PENALTY;
+                _playerTurnFlags = top ? 0x83 : 0x38;
+            }
+            _breakCameraMode = -1;
+            _foulXCoordinate = nearer ? vx : 336;
+            _foulYCoordinate = nearer ? vy : mark;
+            g_indoorSim.tenMetre = 1;
+            PlayPenalty();
+            ModMatch_Event(18 /* MODEVENT_PENALTY */, team->opponentsTeam->teamNumber, -1, 0);   /* (team fouled) */
+            goto apply_break;
+        }
+    }
 
     if (team == &_topTeamData) {
         /* Top team fouled -- camera direction 0 (up) */

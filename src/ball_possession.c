@@ -706,9 +706,9 @@ UpdatePlayerSpeed(Sprite *player, TeamGeneralInfo *team)
 
     /* During game in progress, goalkeeper can only have speed if controlled */
     if (_gameStatePl == ST_GAME_IN_PROGRESS) {
-        if (player->playerOrdinal == 1) {
+        if (player->playerOrdinal == 1 && !Indoor_KeeperAsPlayer(player, team)) {
             if (player != team->controlledPlayer)
-                return;
+                return;             /* (INDOOR out of his box: a player's speed, indoor.h) */
         }
     }
 

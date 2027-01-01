@@ -789,6 +789,7 @@ has_picture:
             /* Y in 113..128 */
             if (bz > 19) goto skip_goal_collision;
             if (bx <= 295 || bx > 372) goto skip_goal_collision;
+            if (_gIndoor && Indoor_OutsideNet(savedX)) goto skip_goal_collision;   /* INDOOR: from outside, the glass */
             if (by > INDOOR_GY(123)) {
                 if (bz > 15 && barOk) goto upper_crossbar;
             } else {
@@ -810,6 +811,7 @@ has_picture:
         /* Y in 770..784 */
         if (bz > 19) goto skip_goal_collision;
         if (bx <= 295 || bx > 372) goto skip_goal_collision;
+        if (_gIndoor && Indoor_OutsideNet(savedX)) goto skip_goal_collision;   /* INDOOR: from outside, the glass */
         if (bz > 15 && barOk) goto lower_crossbar;
         if (bx < 302 || bx > 366) goto side_post_bounce;
         if (by > INDOOR_GY(778)) goto back_net_bounce;

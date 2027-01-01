@@ -1204,12 +1204,13 @@ end_of_match_flow:
     if (_isGameFriendly != 0 && _trainingGame == 0 && !arcadeNoReplayMenu) {
         ReplayExitMenuAfterFriendly();
         if (_replaySelected != 0) {
-            _team1NumAllowedInjuries = 4;
-            _team2NumAllowedInjuries = 4;
+            _team1NumAllowedInjuries = _gIndoor ? INDOOR_ALLOWED_OFF : 4;     /* (INDOOR: indoor.h) */
+            _team2NumAllowedInjuries = _gIndoor ? INDOOR_ALLOWED_OFF : 4;
             _playGame = 1;
             EnsureSfxLoadedAndStart();
             SetPitchTypeAndNumber();
             InitGameRestoreTeams();
+            Indoor_MatchAgain();    /* INDOOR: the team fouls, the reds' places, afresh (indoor.h) */
             {   /* The same match again on a new pitch: the keepers and the referee dressed for it
                  * (a keepers' colour too near the new grass, clash_kits.c). */
                 extern void ClashKits_Apply(const TeamGame *t1, const TeamGame *t2);

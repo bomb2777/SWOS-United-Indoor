@@ -537,6 +537,7 @@ void EndFirstHalf(void)
     { extern void ModMatch_Event(int32_t kind, int32_t team, int32_t player, int32_t arg);
       ModMatch_Event(9 /* MODEVENT_HALF_TIME */, 0, -1, 0); }     /* the mods' match event (src/mod_match.c) */
     setBreakState(ST_FIRST_HALF_ENDED, ST_STOPPED, 100);
+    Indoor_FoulsHalfTime();     /* INDOOR: the team fouls are a half's (indoor.h) */
     ResetBothTeamsPlayerPassingKicking();
     clearCameraVelocity();
     if (_playGame != 0 && _goalCounter == 0) {

@@ -629,8 +629,11 @@ static void aiCheckInjuredSubs(void)
         TeamGeneralInfo *team = _topTeamData.teamNumber == t ? &_topTeamData : &_bottomTeamData;
         TeamGame *tg = t == 1 ? _topTeamPtr : _bottomTeamPtr;
         const int allowed = t == 1 ? _aiInjurySubsTeam1Allowed : _aiInjurySubsTeam2Allowed;
-        if (!tg)
-            continue;
+        if (!tg || _gIndoor)
+            continue;   /* (INDOOR: neither -- both are 11 a side's, the bench from place 12; indoors
+                         *  6..10 are the bench, parked off the court as sent away, and the cover took
+                         *  one for a sent-off back and swapped him on: he stood for ever, Bernix's
+                         *  World 2026-27 match, 2026-12-29) */
         if (cover)      /* (first: a defender's place filled, then the bench) */
             aiCoverSentOffDefender(team, tg, t == 1, allowed);
         if (subs)
@@ -649,6 +652,8 @@ static void aiCheckInjuredSubs(void)
  * holds the ball his side's bench is called and makes a substitution -- the 1st, 2nd or
  * 3rd player on the bench in turn, so the limit and players coming back are played too --
  * with the menu's own controls, pressed by this script instead of a player.
+ * SWOS_INDOOR_TEST_SUB=3: as 1, but a sent-off player whose place may be filled is the one
+ * taken off, when the team has one (futsal's red).
  * SWOS_INDOOR_TEST_SUB=2: at each foul instead, the free kick's side, and the player taken off
  * is the last on the list (a forward; the side plays 2-1-2 from then on): the free kick's hooks
  * moved him (indoor.c walking_off). */
@@ -657,7 +662,7 @@ static int16_t indoor_test_sub(void)
     static int16_t on = -1;
     if (on < 0) {
         const char *v = getenv("SWOS_INDOOR_TEST_SUB");
-        on = (v && (v[0] == '1' || v[0] == '2') && v[1] == '\0') ? (int16_t)(v[0] - '0') : 0;
+        on = (v && (v[0] == '1' || v[0] == '2' || v[0] == '3') && v[1] == '\0') ? (int16_t)(v[0] - '0') : 0;
     }
     return (int16_t)(_gIndoor ? on : 0);
 }
@@ -1040,6 +1045,14 @@ menu_active_phase:
                     _subsFire = 1;
                 else if (k > downs && k <= downs + last)
                     _subsDirection = 4;
+            }
+            /* (=3: the second fire takes off a sent-off player whose place may be filled, if
+             *  the team has one -- futsal's red, indoor.h) */
+            if (indoor_test_sub() == 3 && _subsFire && k == downs + 1) {
+                TeamGeneralInfo *bt = (TeamGeneralInfo *)_benchTeam;
+                for (int16_t i = 0; i < INDOOR_PLAYERS; i++)
+                    if (Indoor_RedReplaceable(bt->spritesTable[i]))
+                        _plToBeSubstitutedPos = (uint16_t)i;
             }
         }
 #endif
@@ -1517,6 +1530,9 @@ substitutePlayer(void)
     uint16_t off7, off6;
     int16_t i;
 
+    /* INDOOR: a sent-off player's place filled -- he goes to the bench never to come on again
+     * (his PlayerInfo's position, below), and the place is no longer his (Indoor_RedReplaced) */
+    const int16_t redOff = Indoor_RedReplaceable(sprPtr);
     sprPtr->injuryLevel = 0;
     sprPtr->sentAway = 0;
 
@@ -1571,6 +1587,13 @@ substitutePlayer(void)
             uint8_t tmp = p6[i];
             p6[i] = p7[i];
             p7[i] = tmp;
+        }
+        if (redOff) {
+            p6[4] = 0xFF;           /* (the sent-off player, now on the bench: PlayerInfo.position) */
+            Indoor_RedReplaced(sprPtr);
+#ifdef SWOS_SDL_BUILD
+            fprintf(stderr, "[indoor] sent off: place %d filled by place %d's player\n", (int)d7, (int)d6);
+#endif
         }
     }
 
@@ -1953,6 +1976,9 @@ static uint16_t isPlayerOkToSubstitute(void)
     if (_subsState == 4) {
         if (_plToBeSubstitutedOrd == 0)
             return 1;   /* skip — position 0 in formation mode */
+        /* INDOOR: a sent-off player (his red card beside him in the list) is no one to move */
+        if (_gIndoor && ((TeamGeneralInfo *)_benchTeam)->spritesTable[_plToBeSubstitutedPos]->sentAway)
+            return 1;
         return 0;       /* select */
     }
     if (holding_keeper(_plToBeSubstitutedPos))
@@ -1963,8 +1989,10 @@ static uint16_t isPlayerOkToSubstitute(void)
         uint16_t off = _ingameTeamPlayerOffsets[_plToBeSubstitutedPos];
         PlayerInfo *pi = piFromOffset(btg, off);
 
-        /* sent-off players (2+ yellows) can't be substituted — skip */
-        if ((uint8_t)pi->numYellowCards >= 2)
+        /* sent-off players (2+ yellows) can't be substituted — skip. INDOOR: one whose place
+         * may be filled again (futsal's red: indoor.h Indoor_RedReplaceable) can */
+        if ((uint8_t)pi->numYellowCards >= 2 &&
+            !Indoor_RedReplaceable(((TeamGeneralInfo *)_benchTeam)->spritesTable[_plToBeSubstitutedPos]))
             return 1;
 
         /* in state 3: disallowSubs flag set — skip */
@@ -2039,8 +2067,9 @@ static void findInitialPlayerToBeSubstituted(void)
             goto next_player;
         if (holding_keeper(ordinal))            /* INDOOR: nor the keeper with the ball */
             goto next_player;
-        if ((uint8_t)pi->numYellowCards >= 2)
-            goto next_player;
+        if ((uint8_t)pi->numYellowCards >= 2 &&
+            !Indoor_RedReplaceable(((TeamGeneralInfo *)_benchTeam)->spritesTable[ordinal]))
+            goto next_player;       /* (INDOOR: but a sent-off player's place to fill) */
 
         /* record first available if not yet found */
         if (firstAvail < 0)

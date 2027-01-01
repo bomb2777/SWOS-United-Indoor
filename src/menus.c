@@ -6924,7 +6924,8 @@ static void FriendlyIndoorRefresh(void)
 
     value->fg = (uintptr_t)Indoor_FloorName(_gIndoorFriendlyFloor);
     {   /* HALFWAY LINE RULE: ON / OFF under a floor, "-" (and not selectable) outdoors */
-        extern char _aOn[], _aOff[];
+        extern const char _aOn[];
+        extern char _aOff[];
         static char kDash[] = "-";
         MenuEntry *rule = &_menuEntries[kFriendlyHalfwayValue];
         const int16_t indoor = _gIndoorFriendlyFloor != INDOOR_OFF;

@@ -11,6 +11,7 @@
 
 #include "goal_scored.h"
 #include "game_types.h"
+#include "indoor.h"          /* INDOOR: a goal frees a sent-off player's place */
 #include "stoppage.h"
 
 /* ---- external asm globals ---- */
@@ -129,6 +130,10 @@ GoalScored(int16_t scoringTeam, Sprite *scorerSprite)
         _lastTeamScored = &_topTeamData;
     else
         _lastTeamScored = &_bottomTeamData;
+
+    /* INDOOR: a team that concedes may fill a sent-off player's place (futsal's rule) */
+    if (_playingPenalties == 0)
+        Indoor_GoalScored((int16_t)scoringTeam);
 
     /* ---- increment goal counters ---- */
     if (scoringTeam == 2)

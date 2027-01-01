@@ -344,6 +344,19 @@ int32_t Scoreboard2020_Replay(const int16_t goals[2], const int16_t first[2], in
 
 void Scoreboard2020_Kept(void) { HudBox_Kept(&s_box); }
 
+/* The box drawn this frame (x, y, w, h), and its corner (TOP_LEFT ... ); 0 when none. For a box
+ * shown beside it (INDOOR's team fouls, indoor.c). */
+int32_t Scoreboard2020_Box(int32_t *x, int32_t *y, int32_t *w, int32_t *h)
+{
+    if (!s_box.ms || !corner())
+        return 0;
+    *x = s_box.x;
+    *y = s_box.y;
+    *w = s_box.w;
+    *h = s_box.h;
+    return corner();
+}
+
 void Scoreboard2020_Present(void)
 {
     if (s_replay ? ModApi_InReplay() : ModApi_InMatch() && !ModApi_InReplay())

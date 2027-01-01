@@ -171,6 +171,7 @@ void ModHooks_FrameDrawn(void)
         extern void EscConfirm_Present(void);
         EscConfirm_Present();
     }
+    { extern void Indoor_FoulsPresent(void); Indoor_FoulsPresent(); }   /* INDOOR: the team fouls */
     {   /* the CREDITS photos in their own colours (credits_menu.c) */
         extern void CreditsMenu_PhotosPresent(void);
         CreditsMenu_PhotosPresent();
@@ -246,6 +247,9 @@ int32_t ModHooks_SpriteDraw(const Sprite *sprite, const SpriteGraphics *gfx, int
 void ModHooks_FrameKept(void)
 {
     EACH(frameKept) (*m_)->frameKept();
+#ifdef SWOS_SDL_BUILD
+    { extern void Indoor_FoulsKept(void); Indoor_FoulsKept(); }     /* INDOOR: the team fouls, paused */
+#endif
 }
 
 void ModHooks_ReplayFrameBegin(int32_t first, int32_t fresh)
@@ -278,6 +282,7 @@ int32_t ModHooks_ReplaySpriteDraw(uint16_t image, int16_t left, int16_t top, int
 void ModHooks_MenuDrawn(void)
 {
 #ifdef SWOS_SDL_BUILD
+    { extern void QuickMatch_MenuDrawn(void); QuickMatch_MenuDrawn(); }      /* (SWOS_QUICK_MATCH: mod_quickmatch.c) */
     { extern void SelectFiles_Frame(void); SelectFiles_Frame(); }            /* (the chosen file's name) */
     { extern void SelectFiles_TestFrame(void); SelectFiles_TestFrame(); }   /* (SWOS_FILES_TEST: file_io.c) */
     { extern void Indoor_MenuMusicFrame(void); Indoor_MenuMusicFrame(); }  /* (INDOOR, this fork's: the hall's music) */
@@ -302,6 +307,9 @@ int32_t ModHooks_MatchKey(const char *key)
 void ModHooks_MatchDrawn(void)
 {
     EACH(matchDrawn) (*m_)->matchDrawn();
+#ifdef SWOS_SDL_BUILD
+    { extern void Indoor_FoulsDrawn(void); Indoor_FoulsDrawn(); }   /* INDOOR: the team fouls (indoor.c) */
+#endif
 }
 
 void ModHooks_MatchFrame(void)

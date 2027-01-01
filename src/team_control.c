@@ -4,6 +4,7 @@
  * SWOS DOS Reversed by Zlatko Karakaš (https://github.com/zlatkok)
  */
 #include "team_control.h"
+#include "indoor.h"          /* INDOOR: a keeper out of his box a pass target */
 #include "dos_mode.h"      /* _gDosGameplay: DOS alternates teams on its own counter */
 
 /* ==================================================================
@@ -159,9 +160,9 @@ void UpdateControlledPlayer(TeamGeneralInfo *team) {
         if (pl->sentAway)
             continue;
 
-        /* Skip goalkeeper if not playing */
+        /* Skip goalkeeper if not playing -- INDOOR out of his box he is a player (indoor.h) */
         if (!team->goaliePlayingOrOut) {
-            if (pl->playerOrdinal == 1)
+            if (pl->playerOrdinal == 1 && !Indoor_KeeperAsPlayer(pl, team))
                 continue;
         }
 
@@ -193,6 +194,12 @@ void UpdateControlledPlayer(TeamGeneralInfo *team) {
     if (_playingPenalties) {
         if (_gameStatePl == ST_GAME_IN_PROGRESS)
             return;
+    }
+
+    {   /* INDOOR: the 10 m kick's kicker is one man by position, not whoever is nearest */
+        Sprite *taker = _gameStatePl != ST_GAME_IN_PROGRESS ? Indoor_TenMetreTaker(team) : (Sprite *)0;
+        if (taker)
+            nearest = taker;
     }
 
     if (nearest == (Sprite *)0)
@@ -236,6 +243,13 @@ void UpdateControlledPlayer(TeamGeneralInfo *team) {
  * Game stopped: skips onScreen check but otherwise similar.
  * ================================================================== */
 __attribute__((used, externally_visible))
+/* INDOOR: a keeper outside his box plays as an outfield player -- a pass goes to him too (the
+ * owner's testers, 2026-12-29: running back to his goal he could not be passed to). */
+static int16_t indoor_keeper_out(const Sprite *pl, const TeamGeneralInfo *team)
+{
+    return Indoor_KeeperAsPlayer(pl, team);
+}
+
 void UpdatePlayerBeingPassedTo(TeamGeneralInfo *team) {
     Sprite *ball = &_ballSprite;
 
@@ -281,7 +295,7 @@ void UpdatePlayerBeingPassedTo(TeamGeneralInfo *team) {
                     continue;
 
                 if (!team->ballOutOfPlayOrKeeper) {
-                    if (pl->playerOrdinal == 1)
+                    if (pl->playerOrdinal == 1 && !indoor_keeper_out(pl, team))
                         continue;
                 }
 
@@ -352,7 +366,7 @@ void UpdatePlayerBeingPassedTo(TeamGeneralInfo *team) {
                 continue;
 
             if (!team->ballOutOfPlayOrKeeper) {
-                if (pl->playerOrdinal == 1)
+                if (pl->playerOrdinal == 1 && !indoor_keeper_out(pl, team))
                     continue;
             }
 

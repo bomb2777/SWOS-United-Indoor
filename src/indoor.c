@@ -201,9 +201,16 @@ void Indoor_BeginMatch(TeamFileEx *team1, TeamFileEx *team2)
     if (_gArcadeMode)
         floor = INDOOR_OFF;
 #endif
-    /* (a mod's match -- a challenge, a speedrun -- is played by its own setup, on its own pitch) */
+    /* (a mod's match -- a challenge, a speedrun -- is played by its own setup, on its own pitch;
+     *  not the quick start's, a friendly for testing: mod_quickmatch.c) */
     extern int32_t ModMatch_Active(void);
-    if (_gameType != 0 || _trainingGame != 0 || ModMatch_Active())
+    int32_t quick = 0;
+#ifdef SWOS_SDL_BUILD
+    { extern int32_t QuickMatch_Active(void); quick = QuickMatch_Active(); }
+    if (quick && !getenv("SWOS_INDOOR"))
+        floor = INDOOR_LINOLEUM;        /* (no FRIENDLY screen chose one: the hall's floor) */
+#endif
+    if (_gameType != 0 || _trainingGame != 0 || (ModMatch_Active() && !quick))
         floor = INDOOR_OFF;
     if (!Indoor_FloorDrawn(floor))      /* (the floors drawn: LINOLEUM, ASPHALT, ARTIFICIAL GRASS) */
         return;
@@ -218,7 +225,16 @@ void Indoor_BeginMatch(TeamFileEx *team1, TeamFileEx *team2)
     ball_colours(0);                    /* (the match loads its sprites afresh: Indoor_KeepPlayersInside) */
     Indoor_ClearMarker();
     time_penalties_clear();
+    g_indoorSim.teamFouls[0] = g_indoorSim.teamFouls[1] = 0;
+    g_indoorSim.tenMetre = 0;
+    {   /* five red cards and injuries a team (INDOOR_ALLOWED_OFF; the friendly's 4 were set before
+         * this, with the stadium screen between: here it is sure the match is indoors) */
+        extern uint16_t _team1NumAllowedInjuries, _team2NumAllowedInjuries;
+        _team1NumAllowedInjuries = _team2NumAllowedInjuries = INDOOR_ALLOWED_OFF;
+    }
 #ifdef SWOS_SDL_BUILD
+    if (getenv("SWOS_INDOOR_TEST_FOULS"))   /* (a test: both teams start on this many fouls) */
+        g_indoorSim.teamFouls[0] = g_indoorSim.teamFouls[1] = (int16_t)atoi(getenv("SWOS_INDOOR_TEST_FOULS"));
     if (NetplayMatch_Enabled())
         online_user_tactics(team1, team2);
 #endif
@@ -686,6 +702,41 @@ static void park(Sprite *s)
 static void keeper_rule_disarm(void);
 static void time_penalties_end(void);
 
+
+static void award_free_kick(TeamGeneralInfo *offender, int16_t x, int16_t y);
+static int32_t isqrt32(int32_t v);
+
+/* The 10 m kick just struck (Indoor_TeamFoul): a shot at the goal, as futsal's -- no pass. Its
+ * line carried on to the goal line must meet the goal (the posts' 296..372, a margin for the
+ * swerve); else a free kick to the defenders from the spot (the owner's testers, 2026-12-29). */
+static void ten_metre_aimed(void)
+{
+    /* at the goal: the kick's way within 40 degrees of the way to the nearest point of the goal
+     * mouth -- a vector, not forward: from beside the box, near the corner, at the goal is across
+     * the court (the owner, 2027-01-01) */
+    extern Sprite _ballSprite;
+    extern TeamGeneralInfo _topTeamData, _bottomTeamData;
+    extern int16_t _foulXCoordinate, _foulYCoordinate;
+    const int16_t top = _foulYCoordinate <= 449;        /* (the goal it is kicked at) */
+    const int32_t bx = _ballSprite.x.s.i, by = _ballSprite.y.s.i;
+    const int32_t dx = _ballSprite.destX - bx, dy = _ballSprite.destY - by;
+    const int32_t gx = (bx < 304 ? 304 : bx > 368 ? 368 : bx) - bx;
+    const int32_t gy = (top ? INDOOR_TOP : INDOOR_BOTTOM) - by;
+    const int32_t dot = dx * gx + dy * gy;
+    const int32_t ld = isqrt32(dx * dx + dy * dy), lg = isqrt32(gx * gx + gy * gy);
+    /* within 40 degrees (70 was too loose, the owner 2027-01-01); cos 40 deg = 0.766:
+     * dot / |d| >= 0.766 |g| (in whole numbers: both targets) */
+    if (dot > 0 && ld > 0 && (dot / ld) * 1000 >= 766 * lg)
+        return;
+#ifdef SWOS_SDL_BUILD
+    fprintf(stderr, "[indoor] 10 m kick not at the goal (ball %d,%d to %d,%d): a free kick to the defenders\n",
+            (int)bx, (int)by, (int)_ballSprite.destX, (int)_ballSprite.destY);
+#endif
+    award_free_kick(top ? &_bottomTeamData : &_topTeamData,       /* (the kicker's team broke it) */
+                    _foulXCoordinate, _foulYCoordinate);
+}
+
+
 void Indoor_ParkPlayers(void)
 {
     extern uint16_t _playingPenalties;
@@ -694,6 +745,27 @@ void Indoor_ParkPlayers(void)
         return;
     if (_gameStatePl != ST_GAME_IN_PROGRESS)
         keeper_rule_disarm();       /* any stoppage ends it: a goal, a foul, half time */
+    else if (g_indoorSim.tenMetre) {
+        g_indoorSim.tenMetre = 0;   /* (the 10 m kick taken: Indoor_TeamFoul) */
+#ifdef SWOS_SDL_BUILD
+        {   /* where everyone stood: the ball at the mark, the rest behind it */
+            extern int16_t _foulXCoordinate, _foulYCoordinate;
+            extern TeamGeneralInfo _topTeamData, _bottomTeamData;
+            TeamGeneralInfo *teams[2] = { &_topTeamData, &_bottomTeamData };
+            char line[320];
+            int32_t at = snprintf(line, sizeof line, "[indoor] 10 m kick from %d,%d:", (int)_foulXCoordinate,
+                                  (int)_foulYCoordinate);
+            for (int16_t t = 0; t < 2 && at < (int32_t)sizeof line - 12; t++)
+                for (int16_t i = 0; i < INDOOR_PLAYERS && at < (int32_t)sizeof line - 12; i++) {
+                    const Sprite *p = teams[t]->spritesTable[i];
+                    if (!p->sentAway)
+                        at += snprintf(line + at, sizeof line - (size_t)at, " %c%d:%d,%d", t ? 'b' : 't', (int)i, (int)p->x.s.i, (int)p->y.s.i);
+                }
+            fprintf(stderr, "%s\n", line);
+        }
+#endif
+        ten_metre_aimed();
+    }
     time_penalties_end();
     for (int16_t i = INDOOR_PLAYERS; i < 11; i++) {
         /* (a shoot-out's taker from the bench: on the court for his kick, Indoor_ShootoutTaker) */
@@ -737,7 +809,18 @@ void Indoor_ShootoutStart(void)
             if (team->spritesTable[i]->sentAway && idx >= 0 && idx < 16)
                 out |= (uint16_t)(1u << idx);
         }
+        /* and anyone on the sheet with a red: futsal's sends him to the bench when his place is
+         * filled (red_fill), where he was not out -- no card beside him in the list (the owner,
+         * 2027-01-01) */
+        for (i = 0; i < 16; i++) {
+            const int16_t idx = tg->players[i].playerIndex;
+            if ((uint8_t)tg->players[i].numYellowCards >= 2 && idx >= 0 && idx < 16)
+                out |= (uint16_t)(1u << idx);
+        }
         g_indoorSim.takersOut[n] = out;
+#ifdef SWOS_SDL_BUILD
+        fprintf(stderr, "[indoor] shoot-out: team %d may not kick: %04X\n", (int)team->teamNumber, (unsigned)out);
+#endif
         /* the five: the court's outfield players in slot order, then the bench, the keeper
          * last (until they are nominated) */
         for (i = 0; i < 5; i++)
@@ -1024,6 +1107,13 @@ __attribute__((noinline)) void Indoor_WallSpot(int16_t ballX, int16_t ballY, int
     side = inWall < 2 ? 0 : (slot ? WALL_GAP : -WALL_GAP);
     *x = (int16_t)(ballX + (vx * d - vy * side) / len);
     *y = (int16_t)(ballY + (vy * d + vx * side) / len);
+    /* On the court: with the ball on the goal line the line to the goal runs along it, and one
+     * man's spot was behind the glass -- he walked into it for ever, the kick never taken
+     * (Bernix's match, 2026-12-29) */
+    if (*y < INDOOR_TOP + 2)    *y = INDOOR_TOP + 2;
+    if (*y > INDOOR_BOTTOM - 2) *y = INDOOR_BOTTOM - 2;
+    if (*x < INDOOR_LEFT + 2)   *x = INDOOR_LEFT + 2;
+    if (*x > INDOOR_RIGHT - 2)  *x = INDOOR_RIGHT - 2;
 }
 
 int16_t Indoor_IsParkedSlot(uint16_t slot)
@@ -1527,6 +1617,18 @@ static int16_t dribbled(const Sprite *ball)
                      (_topTeamData.playerHasBall || _bottomTeamData.playerHasBall));
 }
 
+int16_t Indoor_BallInNet(const Sprite *ball)
+{
+    const int16_t x = (int16_t)(ball->x.s.i - 1), y = ball->y.s.i;
+    return (int16_t)(x >= 296 && x <= 372 && (y < INDOOR_TOP || y > INDOOR_BOTTOM));
+}
+
+int16_t Indoor_OutsideNet(int32_t savedX)
+{
+    const int16_t x = (int16_t)((savedX >> 16) - 1);
+    return (int16_t)(x < 296 || x > 372);
+}
+
 int16_t Indoor_BallAtWall(Sprite *ball, int32_t savedX, int32_t savedY)
 {
     int16_t bx = ball->x.s.i;
@@ -1630,6 +1732,26 @@ void Indoor_KeeperOptions(Sprite *player, const TeamGeneralInfo *team)
     player->destY = (int16_t)(up ? INDOOR_TOP + INDOOR_BOX_DEPTH * 2 / 3 : INDOOR_BOTTOM - INDOOR_BOX_DEPTH * 2 / 3);
 }
 
+int16_t Indoor_KeeperAsPlayer(const Sprite *keeper, const TeamGeneralInfo *team)
+{
+    const int16_t x = keeper->x.s.i, y = keeper->y.s.i;
+    extern TeamGeneralInfo _topTeamData;
+    if (!_gIndoor || keeper->playerOrdinal != 1 || _gameStatePl != ST_GAME_IN_PROGRESS ||
+        keeper->playerState != PL_NORMAL)
+        return 0;
+    if (x < 336 - INDOOR_BOX_HALF_WIDTH || x > 336 + INDOOR_BOX_HALF_WIDTH)
+        return 1;
+    return (int16_t)(team == &_topTeamData ? y > INDOOR_TOP + INDOOR_BOX_DEPTH : y < INDOOR_BOTTOM - INDOOR_BOX_DEPTH);
+}
+
+int16_t Indoor_KeeperInBox(const Sprite *keeper)
+{
+    const int16_t x = keeper->x.s.i, y = keeper->y.s.i;
+    if (x < 336 - INDOOR_BOX_HALF_WIDTH || x > 336 + INDOOR_BOX_HALF_WIDTH)
+        return 0;
+    return (int16_t)(y <= INDOOR_TOP + INDOOR_BOX_DEPTH || y >= INDOOR_BOTTOM - INDOOR_BOX_DEPTH);
+}
+
 int16_t Indoor_BookingSide(void)
 {
     extern int16_t _foulXCoordinate;
@@ -1689,6 +1811,40 @@ static void release_court(void)
     s_courtInstalled = 0;
 }
 
+/* A slide, a tackle, a dive or a fall: what goes on of itself after the whistle. */
+static int16_t still_moving_on(const Sprite *s)
+{
+    return (int16_t)(s->playerState == PL_TACKLING || s->playerState == PL_TACKLED || s->playerState == PL_DOWN ||
+                     s->playerState == PL_GOALIE_DIVING_HIGH || s->playerState == PL_GOALIE_DIVING_LOW ||
+                     s->playerState == PL_JUMP_HEADING || s->playerState == PL_ROLLING_INJURED);
+}
+
+/* The players' door in the right side stand (make_indoor_hall.py DOOR_ROWS: map rows 25-26), where
+ * the teams' exit points are (sprites.c Sprite_WalkedOff): walking off, a player goes through the
+ * glass only there. */
+#define INDOOR_DOOR_Y0  (25 * 16 + 2)
+#define INDOOR_DOOR_Y1  (27 * 16 - 3)
+
+static void keep_inside_door(Sprite *s)
+{
+    if (s->sentAway)
+        return;
+    if (s->x.s.i > INDOOR_RIGHT) {              /* through the door: within it */
+        if (s->y.s.i < INDOOR_DOOR_Y0) { s->y.s.i = INDOOR_DOOR_Y0; s->y.s.frac = 0; }
+        if (s->y.s.i > INDOOR_DOOR_Y1) { s->y.s.i = INDOOR_DOOR_Y1; s->y.s.frac = 0; }
+    } else if (s->y.s.i >= INDOOR_DOOR_Y0 && s->y.s.i <= INDOOR_DOOR_Y1) {
+        if (s->x.s.i < INDOOR_LEFT) { s->x.s.i = INDOOR_LEFT; s->x.s.frac = 0; }
+        if (s->y.s.i < INDOOR_TOP)  { s->y.s.i = INDOOR_TOP;  s->y.s.frac = 0; }
+        return;                                 /* (at the door: on through it) */
+    }
+    if (s->x.s.i < INDOOR_LEFT)   { s->x.s.i = INDOOR_LEFT;   s->x.s.frac = 0; }
+    if (s->x.s.i > INDOOR_RIGHT && (s->y.s.i < INDOOR_DOOR_Y0 || s->y.s.i > INDOOR_DOOR_Y1)) {
+        s->x.s.i = INDOOR_RIGHT; s->x.s.frac = 0;
+    }
+    if (s->y.s.i < INDOOR_TOP)    { s->y.s.i = INDOOR_TOP;    s->y.s.frac = 0; }
+    if (s->y.s.i > INDOOR_BOTTOM && s->x.s.i <= INDOOR_RIGHT) { s->y.s.i = INDOOR_BOTTOM; s->y.s.frac = 0; }
+}
+
 static void keep_inside(Sprite *s)
 {
     if (s->sentAway)
@@ -1707,15 +1863,23 @@ void Indoor_KeepPlayersInside(void)
     if (!_gIndoor)
         return;
     ball_colours(1);                    /* the yellow ball, once its images are loaded */
-    /* In play and at every stoppage -- a slide or a dive the whistle stops goes on, and
-     * used to go on through the glass (phase 5.3) -- but not while the teams walk on or
-     * off (kick-off, half time, the end) nor while a substitute walks to or from the bench. */
-    if (_gameStatePl != ST_GAME_IN_PROGRESS &&
-        ((_gameState >= ST_STARTING_GAME && _gameState <= ST_GAME_ENDED) || _substituteInProgress))
-        return;
+    /* In play and at every stoppage -- a slide or a dive the whistle stops goes on, and used to
+     * go on through the glass (phase 5.3) -- and while the teams walk on and off: they come on at
+     * the court's edge (InitPlayersBeforeEnteringPitch), and walking off to their exit in the
+     * players' door they went straight through the glass (the owner's tests, 2026-12-30): now
+     * along it to the door, and out there (keep_inside_door). Not a substitute walking to or from the bench (beyond the glass),
+     * unless a slide or a fall is still going on. */
+    const int16_t walking = _gameStatePl != ST_GAME_IN_PROGRESS && _substituteInProgress;
+    /* walking off: out through the players' door, never the glass (keep_inside_door) */
+    const int16_t leaving = _gameState == ST_GOING_TO_HALFTIME || _gameState == ST_PLAYERS_GOING_TO_SHOWER ||
+                            _gameState == ST_RESULT_ON_HALFTIME || _gameState == ST_RESULT_AFTER_THE_GAME;
     for (int16_t i = 0; i < INDOOR_PLAYERS; i++) {
-        keep_inside(_team1SpritesTable[i]);
-        keep_inside(_team2SpritesTable[i]);
+        Sprite *const p[2] = { _team1SpritesTable[i], _team2SpritesTable[i] };
+        for (int16_t k = 0; k < 2; k++)
+            if (leaving && !still_moving_on(p[k]))
+                keep_inside_door(p[k]);
+            else if (!walking || still_moving_on(p[k]))
+                keep_inside(p[k]);
     }
 }
 
@@ -1749,6 +1913,8 @@ void Indoor_FreeKickSpread(Sprite *player, const TeamGeneralInfo *team)
         return;
     if (_gameState != ST_FOUL && (_gameState < ST_FREE_KICK_LEFT1 || _gameState > ST_FREE_KICK_RIGHT3))
         return;
+    if (g_indoorSim.tenMetre)           /* (a 10 m kick: Indoor_TenMetreSpread's) */
+        return;
     if (team->tactics != 1 && team->tactics != 2)       /* 2-1-2, 1-2-2: forwards 5 and 6 */
         return;
     if (player->playerOrdinal != 5 && player->playerOrdinal != 6)
@@ -1773,7 +1939,8 @@ void Indoor_FreeKickDefence(Sprite *player, const TeamGeneralInfo *team)
     int32_t limit, y, room;
 
     if (!_gIndoor || _gameStatePl == ST_GAME_IN_PROGRESS || _gameState != ST_FOUL ||
-        team == _lastTeamPlayedBeforeBreak || player->playerOrdinal < 2 || player->cards < 0)
+        team == _lastTeamPlayedBeforeBreak || player->playerOrdinal < 2 || player->cards < 0 ||
+        g_indoorSim.tenMetre)               /* (a 10 m kick: Indoor_TenMetreSpread's) */
         return;
     if (walking_off(player))           /* (the booking's walk, a substitution's) */
         return;
@@ -1798,6 +1965,225 @@ void Indoor_FreeKickDefence(Sprite *player, const TeamGeneralInfo *team)
         if (room < 1)
             room = 1;
         player->destY = (int16_t)(limit + kBand - (int32_t)(limit - y) * kBand / room);
+    }
+    /* On the court: a foul at the team's own goal line pushed them behind the glass -- they walked
+     * into it for ever, the kick never taken (found with Bernix's match, 2026-12-29) */
+    if (player->destY < INDOOR_TOP + 8)
+        player->destY = INDOOR_TOP + 8;
+    if (player->destY > INDOOR_BOTTOM - 8)
+        player->destY = INDOOR_BOTTOM - 8;
+}
+
+#ifdef SWOS_SDL_BUILD
+/* ---- The team fouls on screen (SDL): "FOULS: 3 - 5" beside the scoreboard, a count red from the
+ * 5th (from the next, a 10 m kick). Drawn as the scoreboard (mod_scoreboard.c: a HudBox over the
+ * finished picture), from mod_hooks.c. ---- */
+#include "mod_api.h"
+#include "mod_draw8.h"
+#include "mod_hudbox.h"
+static HudBox s_foulsBox;
+static char s_foulsText[24];
+enum { kFoulsH = 9, kFoulsRed = 10 };
+
+static void fouls_contents(void *ctx)
+{
+    /* "FOULS: 3 - 5" in the small font, a count red from the 5th (from the next, a 10 m kick) */
+    char buf[8];
+    int32_t x = 2;
+    (void)ctx;
+    ModApi_DrawText(x, 2, 2, "FOULS:", 1);
+    x += ModApi_TextWidth("FOULS: ", 1);
+    for (int16_t t = 0; t < 2; t++) {
+        const int16_t n = g_indoorSim.teamFouls[t];
+        snprintf(buf, sizeof buf, "%d", (int)n);
+        ModApi_DrawText(x, 2, n >= 5 ? kFoulsRed : 2, buf, 1);
+        x += ModApi_TextWidth(buf, 1);
+        if (!t) {
+            ModApi_DrawText(x, 2, 2, " - ", 1);
+            x += ModApi_TextWidth(" - ", 1);
+        }
+    }
+}
+
+void Indoor_FoulsDrawn(void)
+{
+    extern uint16_t _playingPenalties;
+    extern int32_t Scoreboard2020_Box(int32_t *x, int32_t *y, int32_t *w, int32_t *h);
+    int32_t left, right, sw, sh, bx, by, bw, bh, w, x, corner;
+    if (!_gIndoor || !ModApi_InMatch() || ModApi_InReplay() || _playingPenalties) {
+        HudBox_Off(&s_foulsBox);
+        return;
+    }
+    ModApi_ScreenSize(&sw, &sh);
+    snprintf(s_foulsText, sizeof s_foulsText, "FOULS: %d - %d", (int)g_indoorSim.teamFouls[0],
+             (int)g_indoorSim.teamFouls[1]);
+    w = ModApi_TextWidth(s_foulsText, 1) + 4;
+    /* Beside the scoreboard, on its inner side (right of it in a left corner, left of it in a
+     * right one), at its height; without one, the top left as the scoreboard's place. */
+    corner = Scoreboard2020_Box(&bx, &by, &bw, &bh);
+    if (corner) {
+        x = (corner == 2 || corner == 3) ? bx - 3 - w : bx + bw + 3;   /* (BOTTOM_RIGHT, TOP_RIGHT) */
+        by += (bh - kFoulsH) / 2;
+    } else {
+        ModApi_HudBox(&left, &right);
+        if (right <= left || right > sw)
+            left = 0;
+        x = left + 8;
+        by = 6;
+    }
+    HudBox_Draw(&s_foulsBox, x, by, w, kFoulsH, HUDBOX_SHADE, 16, 16, 24, fouls_contents, NULL);
+}
+
+void Indoor_FoulsKept(void) { HudBox_Kept(&s_foulsBox); }
+
+void Indoor_FoulsPresent(void)
+{
+    if (_gIndoor && ModApi_InMatch() && !ModApi_InReplay())
+        HudBox_Present(&s_foulsBox);
+}
+#endif
+
+/* ---- Team fouls (indoor.h) ---- */
+
+int16_t Indoor_TeamFoul(const TeamGeneralInfo *offender)
+{
+    const int16_t n = (int16_t)(offender->teamNumber == 2 ? 1 : 0);
+    if (!_gIndoor)
+        return 0;
+    if (g_indoorSim.teamFouls[n] < 99)
+        g_indoorSim.teamFouls[n]++;
+#ifdef SWOS_SDL_BUILD
+    fprintf(stderr, "[indoor] team foul: team %d's %d%s this half\n", (int)offender->teamNumber,
+            (int)g_indoorSim.teamFouls[n], g_indoorSim.teamFouls[n] >= 6 ? " -- a 10 m kick" : "");
+#endif
+    return (int16_t)(g_indoorSim.teamFouls[n] >= 6);
+}
+
+void Indoor_FoulsHalfTime(void)
+{
+    if (_gIndoor)
+        g_indoorSim.teamFouls[0] = g_indoorSim.teamFouls[1] = 0;
+}
+
+/* The 10 m kick's kicker, one man for the whole break (the owner, 2027-01-01: the game's own --
+ * whoever is nearest the ball -- changed as the men were moved off it, and they took turns at the
+ * spot): from the 10 m mark the centre forward, beside the box the winger of that side. Out of the
+ * line-up's positions and the kick's spot alone, so every frame and both players online agree.
+ * NULL when there is no 10 m kick (the game's own choice then). */
+Sprite *Indoor_TenMetreTaker(const TeamGeneralInfo *team)
+{
+    extern PlayerInfo *LongBench_Player(TeamGame *tg, uint16_t place);
+    extern int16_t _gameState;
+    static const uint8_t kCentre[8] = { 0, 1, 1, 1, 3, 3, 4, 5 };  /* by position 0..7: the forward */
+    static const uint8_t kRight[8]  = { 0, 1, 1, 1, 5, 2, 3, 4 };  /* the right winger (4) first */
+    static const uint8_t kLeft[8]   = { 0, 1, 1, 1, 2, 5, 3, 4 };  /* the left winger (5) first */
+    const uint8_t *rank;
+    Sprite *best = 0;
+    int16_t bestRank = 0, attacksTop, right;
+    TeamGame *tg;
+    if (!_gIndoor || !g_indoorSim.tenMetre || (_gameState != ST_PENALTY && _gameState != ST_FOUL) ||
+        team != _lastTeamPlayedBeforeBreak || !team->spritesTable || !(tg = team->inGameTeamPtr))
+        return 0;
+    attacksTop = (int16_t)(_foulYCoordinate <= 449);
+    right = (int16_t)(attacksTop ? _foulXCoordinate > 336 : _foulXCoordinate < 336);   /* (as he attacks) */
+    rank = (_foulXCoordinate > 336 - 40 && _foulXCoordinate < 336 + 40) ? kCentre : right ? kRight : kLeft;
+    for (int16_t i = 1; i < INDOOR_PLAYERS; i++) {
+        Sprite *p = team->spritesTable[i];
+        const uint8_t pos = LongBench_Player(tg, (uint16_t)i)->position;
+        if (!p || p->sentAway || pos > 7)
+            continue;
+        if (rank[pos] > bestRank) {             /* (equal: the lower place, as the game's scans) */
+            bestRank = rank[pos];
+            best = p;
+        }
+    }
+    return best;
+}
+
+/* The k-th place (0..) for a man at a 10 m kick: in rows from the line level with the ball --
+ * or from the box's line, when the ball is beside the box: nobody between it and the goal, in the
+ * kick's way (the owner, 2027-01-01) -- and then further back, 5 m from the ball at least and
+ * about 2 m apart, the nearest the ball first, alternately left and right of it, across the
+ * court's width; never in the box. 0 when there is none. */
+static int16_t ten_metre_slot(int16_t k, int16_t *x, int16_t *y)
+{
+    const int16_t top = _foulYCoordinate <= 449;
+    const int16_t bx = _foulXCoordinate, by = _foulYCoordinate;
+    const int16_t back = (int16_t)(top ? 1 : -1);           /* (behind: away from the goal) */
+    const int16_t boxY = (int16_t)(top ? INDOOR_TOP + 75 : INDOOR_BOTTOM - 75);
+    const int16_t first = (int16_t)(top ? (by > boxY + 6 ? by : boxY + 6) : (by < boxY - 6 ? by : boxY - 6));
+    for (int16_t row = 0; row < 6; row++) {
+        const int16_t sy = (int16_t)(first + back * row * 22);
+        if (sy < INDOOR_TOP + 6 || sy > INDOOR_BOTTOM - 6)
+            continue;
+        for (int16_t step = 0; step < 16; step++) {
+            for (int16_t side = -1; side <= 1; side += 2) {
+                const int16_t sx = (int16_t)(bx + side * step * 24);
+                const int32_t ddx = sx - bx, ddy = sy - by;
+                if (step == 0 && side > 0)
+                    continue;           /* (straight behind the ball: once) */
+                if (sx < INDOOR_LEFT + 8 || sx > INDOOR_RIGHT - 8)
+                    continue;
+                if (ddx * ddx + ddy * ddy < (int32_t)(INDOOR_FREE_KICK_DISTANCE + 4) * (INDOOR_FREE_KICK_DISTANCE + 4))
+                    continue;           /* (5 m from the ball) */
+                if ((top ? sy < boxY + 4 : sy > boxY - 4) && sx >= 336 - 80 && sx <= 336 + 80)
+                    continue;           /* (out of the box) */
+                if (k-- == 0) {
+                    *x = sx;
+                    *y = sy;
+                    return 1;
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+void Indoor_TenMetreSpread(Sprite *player, const TeamGeneralInfo *team)
+{
+    /* Futsal's 10 m kick: everyone but the kicker and the keepers behind the line level with the
+     * ball, at least 5 m from it, and out of the box -- beside the ball too, around the box near a
+     * corner (the owner, 2027-01-01: not 5 m BEHIND it). Each man has a place of his own
+     * (ten_metre_slot; they stood on each other on the nearest allowed spot, the owner 2027-01-01):
+     * the defending team's nearest the ball, then the kicking team's, in line-up order -- a fixed
+     * order, so the same place every frame and on both machines online. The kicker
+     * (Indoor_TenMetreTaker) walks to the ball: the game sends its own nearest man, not him. */
+    extern int16_t _gameState;
+    const TeamGeneralInfo *kick = _lastTeamPlayedBeforeBreak, *def;
+    const int16_t top = _foulYCoordinate <= 449;
+    int16_t k = 0, x, y;
+    if (!_gIndoor || !g_indoorSim.tenMetre || (_gameState != ST_PENALTY && _gameState != ST_FOUL) ||
+        _gameStatePl == ST_GAME_IN_PROGRESS || player->playerOrdinal == 1 || walking_off(player) || !kick)
+        return;
+    if (player == Indoor_TenMetreTaker(team)) {     /* the one taking it: to the ball (he gets it there) */
+        /* until he has it (the team's controlled man from then): then he is the game's -- a
+         * direction pressed turns him there (held to the spot he shook), and let go of short of
+         * it the game sent him back to his place, and he ran to and fro (the owner, 2027-01-01) */
+        if (team->controlledPlayer != player) {
+            player->destX = _foulXCoordinate;
+            player->destY = _foulYCoordinate;
+        }
+        return;
+    }
+    def = kick->opponentsTeam;
+    for (int16_t t = 0; t < 2; t++) {
+        const TeamGeneralInfo *tm = t ? kick : def;
+        const Sprite *taker = Indoor_TenMetreTaker(kick);
+        if (!tm || !tm->spritesTable)
+            continue;
+        for (int16_t i = 1; i < INDOOR_PLAYERS; i++) {
+            const Sprite *p = tm->spritesTable[i];
+            if (!p || p->sentAway || p == taker)
+                continue;
+            if (p == player) {
+                if (ten_metre_slot(k, &x, &y)) {
+                    player->destX = x;
+                    player->destY = y;
+                }
+                return;
+            }
+            k++;
+        }
     }
 }
 
@@ -1877,6 +2263,27 @@ static int16_t clock_minute(void)
 /* Two a side can sit out at once: a third red before the first is back is still a
  * send-off, only for the rest of the match. */
 
+/* The same match again (the friendly's REPLAY, game_loop.c): the teams restored, the match
+ * played afresh -- not through Indoor_BeginMatch, so what the last one left in the indoor state
+ * is cleared here as it would be there (the owner, 2027-01-01: the team fouls went on from the
+ * last match). The hall, its tactics and court stay installed. */
+void Indoor_MatchAgain(void)
+{
+    if (!_gIndoor)
+        return;
+    Indoor_ClearMarker();
+    time_penalties_clear();
+    g_indoorSim.keeperReleaser = 0;
+    g_indoorSim.teamFouls[0] = g_indoorSim.teamFouls[1] = 0;
+    g_indoorSim.tenMetre = 0;
+#ifdef SWOS_SDL_BUILD
+    if (getenv("SWOS_INDOOR_TEST_FOULS"))   /* (a test: both teams start on this many fouls) */
+        g_indoorSim.teamFouls[0] = g_indoorSim.teamFouls[1] = (int16_t)atoi(getenv("SWOS_INDOOR_TEST_FOULS"));
+    fprintf(stderr, "[indoor] the same match again: team fouls %d - %d\n", (int)g_indoorSim.teamFouls[0],
+            (int)g_indoorSim.teamFouls[1]);
+#endif
+}
+
 static void time_penalties_clear(void)
 {
     for (int16_t i = 0; i < INDOOR_PENALTY_SLOTS; i++)
@@ -1902,21 +2309,24 @@ void Indoor_TimePenalty(Sprite *player, TeamGeneralInfo *team)
 {
     if (!_gIndoor)
         return;
-    /* To his team's dugout, beside the seated bench: not off the pitch. */
-    player->destX = INDOOR_BENCH_X + 10;
-    player->destY = (int16_t)(team_bench_y(team) + 20);
+    /* (off the court as outdoors -- SendPlayerAway's walk, out of view: until 2026-12-29 he
+     *  sat in his team's dugout under a small red card, which the owner had taken out) */
     for (int16_t i = 0; i < INDOOR_PENALTY_SLOTS; i++) {
         if (!g_indoorSim.penalties[i].player) {
             g_indoorSim.penalties[i].player = player;
             g_indoorSim.penalties[i].team = team;
             g_indoorSim.penalties[i].backAt = (int16_t)(clock_minute() + INDOOR_PENALTY_MINUTES);
+            g_indoorSim.penalties[i].freed = 0;
 #ifdef SWOS_SDL_BUILD
-            fprintf(stderr, "[indoor] time penalty: player %d sits out from minute %d to %d\n",
+            fprintf(stderr, "[indoor] sent off: player %d at minute %d, his place free at %d or a goal against\n",
                     player->playerOrdinal, clock_minute(), g_indoorSim.penalties[i].backAt);
 #endif
             return;
         }
     }
+#ifdef SWOS_SDL_BUILD
+    fprintf(stderr, "[indoor] sent off: player %d, no slot left (INDOOR_PENALTY_SLOTS)\n", player->playerOrdinal);
+#endif
 }
 
 void Indoor_SpritesSwapped(const Sprite *a, const Sprite *b)
@@ -1946,50 +2356,141 @@ void Indoor_PlayersEntered(void)
             for (int16_t k = 0; k < 11; k++)
                 if (teams[t]->spritesTable && teams[t]->spritesTable[k] == p)
                     g_indoorSim.penalties[i].team = teams[t];
-        p->x.s.i = p->destX = INDOOR_BENCH_X + 10;
-        p->y.s.i = p->destY = (int16_t)(team_bench_y(g_indoorSim.penalties[i].team) + 20);
+        p->x.s.i = p->destX = -20;      /* (off the court, out of view: SendPlayerAway's spot) */
+        p->y.s.i = p->destY = 449;
         p->x.s.frac = p->y.s.frac = 0;
 #ifdef SWOS_SDL_BUILD
-        fprintf(stderr, "[indoor] time penalty goes on over half time: player %d, back at minute %d\n",
+        fprintf(stderr, "[indoor] sent off over half time: player %d, his place free at minute %d\n",
                 p->playerOrdinal, g_indoorSim.penalties[i].backAt);
 #endif
     }
 }
 
+/* A position's group: 0 the keeper, 1 a defender (the backs too), 2 a midfielder (the wings too),
+ * 3 an attacker. */
+static int16_t pos_group(int16_t pos)
+{
+    return (int16_t)(pos == 0 ? 0 : pos <= 3 ? 1 : pos <= 6 ? 2 : 3);
+}
+
+static int16_t team_bench_y(const TeamGeneralInfo *team);
+
+/* A sent-off player's place may be filled (backAt, or a goal against): the bench's next player of
+ * his position's group comes on for him -- "D, M or A, no matter if right back or central
+ * defender" (the owner, 2026-12-30) --, else the next who can play at all; he walks on by his
+ * team's bench. The sent-off player is on the bench from then, never to be brought on (his
+ * PlayerInfo's position; his red stays on him for a ban). 0 when nobody can come on. */
+static int16_t red_fill(IndoorPenalty *pen)
+{
+    extern uint16_t LongBench_Places(void);
+    extern PlayerInfo *LongBench_Player(TeamGame *tg, uint16_t place);
+    extern void ApplyTeamTactics(TeamGame *teamGame);
+    extern void SetPlayerAnimationTable(AnimTable *animTable, Sprite *s);
+    extern AnimTable _playerNormalStandingAnimTable;
+    TeamGeneralInfo *team = pen->team;
+    TeamGame *tg = team ? team->inGameTeamPtr : 0;
+    Sprite *p = pen->player;
+    int16_t place = -1, best = -1, group;
+    if (!tg || !team->spritesTable)
+        return 0;
+    for (int16_t i = 0; i < INDOOR_PLAYERS; i++)
+        if (team->spritesTable[i] == p)
+            place = i;
+    if (place < 0)
+        return 0;
+    group = pos_group((int16_t)(uint8_t)LongBench_Player(tg, (uint16_t)place)->position);
+    for (int16_t pass = 0; pass < 2 && best < 0; pass++)
+        for (int16_t j = INDOOR_PLAYERS; j < (int16_t)LongBench_Places() && best < 0; j++) {
+            const PlayerInfo *c = LongBench_Player(tg, (uint16_t)j);
+            if (c->skip || (int8_t)c->position < 0 || c->isInjured || (uint8_t)c->numYellowCards >= 2)
+                continue;
+            if (pass == 0 ? pos_group((int16_t)(uint8_t)c->position) == group
+                          : (pos_group((int16_t)(uint8_t)c->position) == 0) == (group == 0))
+                best = j;
+        }
+    if (best < 0)
+        return 0;
+    Bench_IndoorSwapPlaces(team, place, best);
+    LongBench_Player(tg, (uint16_t)best)->position = (uint8_t)0xFF;   /* (the sent-off man: never on again) */
+    ApplyTeamTactics(tg);
+    p->sentAway = 0;
+    p->cards = 0;
+    p->injuryLevel = 0;
+    p->playerState = PL_NORMAL;
+    p->speed = 0;
+    p->x.s.i = p->destX = INDOOR_LEFT;                 /* (on by his bench, at the left glass) */
+    p->y.s.i = p->destY = team_bench_y(team);
+    p->x.s.frac = p->y.s.frac = 0;
+    SetPlayerAnimationTable(&_playerNormalStandingAnimTable, p);
+    pen->player = 0;
+#ifdef SWOS_SDL_BUILD
+    fprintf(stderr, "[indoor] sent off: place %d filled by the bench's place %d (position group %d) at minute %d\n",
+            (int)place, (int)best, (int)group, (int)clock_minute());
+#endif
+    return 1;
+}
+
 static void time_penalties_end(void)
 {
+    /* (a red is for good: after INDOOR_PENALTY_MINUTES or a goal against his place is filled --
+     *  red_fill --, he never comes back himself; indoor.h) */
+    extern uint16_t _inSubstitutesMenu;
     int16_t now = clock_minute();
+    const int16_t between = _gameStatePl != ST_GAME_IN_PROGRESS &&
+                            _gameState >= ST_STARTING_GAME && _gameState <= ST_GAME_ENDED;
     for (int16_t i = 0; i < INDOOR_PENALTY_SLOTS; i++) {
-        Sprite *p = g_indoorSim.penalties[i].player;
-        PlayerInfo *pi;
-        if (!p || now < g_indoorSim.penalties[i].backAt)
+        IndoorPenalty *pen = &g_indoorSim.penalties[i];
+        if (!pen->player)
             continue;
-        g_indoorSim.penalties[i].player = 0;
-        if (!p->sentAway)
-            continue;               /* already back some other way */
-        /* Back on, booked: one more yellow is another red. Positioning walks him from
-         * the bench to his place in the formation. */
-        p->sentAway = 0;
-        p->cards = 1;
-        pi = GetPlayerPointerFromShirtNumber(p, g_indoorSim.penalties[i].team);
-        if (pi)
-            pi->numYellowCards = 1;
+        if (!pen->freed && now >= pen->backAt) {
+            pen->freed = 1;
 #ifdef SWOS_SDL_BUILD
-        fprintf(stderr, "[indoor] time penalty over: player %d back on at minute %d\n",
-                p->playerOrdinal, now);
+            fprintf(stderr, "[indoor] sent off: player %d's place may be filled from minute %d\n",
+                    pen->player->playerOrdinal, now);
 #endif
+        }
+        if (pen->freed && !_inSubstitutesMenu && !_substituteInProgress && !between)
+            red_fill(pen);
     }
 }
 
-void Indoor_DrawPenaltyCards(void)
+void Indoor_GoalScored(int16_t scoringTeamNumber)
 {
     if (!_gIndoor)
         return;
     for (int16_t i = 0; i < INDOOR_PENALTY_SLOTS; i++) {
-        const Sprite *p = g_indoorSim.penalties[i].player;
-        if (p && p->sentAway)
-            DrawSpriteHotspotInCameraView(SPR_RED_CARD_SMALL, p->x.s.i, (int16_t)(p->y.s.i - 22));
+        IndoorPenalty *pen = &g_indoorSim.penalties[i];
+        if (!pen->player || pen->freed || !pen->team || pen->team->teamNumber == scoringTeamNumber)
+            continue;
+        pen->freed = 1;             /* (a goal against: futsal's rule, the team made whole again) */
+#ifdef SWOS_SDL_BUILD
+        fprintf(stderr, "[indoor] sent off: a goal against, player %d's place may be filled\n",
+                pen->player->playerOrdinal);
+#endif
     }
+}
+
+int16_t Indoor_RedReplaceable(const Sprite *player)
+{
+    if (!_gIndoor)
+        return 0;
+    for (int16_t i = 0; i < INDOOR_PENALTY_SLOTS; i++)
+        if (g_indoorSim.penalties[i].player == player && g_indoorSim.penalties[i].freed)
+            return 1;
+    return 0;
+}
+
+void Indoor_RedReplaced(const Sprite *player)
+{
+    for (int16_t i = 0; i < INDOOR_PENALTY_SLOTS; i++)
+        if (g_indoorSim.penalties[i].player == player)
+            g_indoorSim.penalties[i].player = 0;
+}
+
+void Indoor_DrawPenaltyCards(void)
+{
+    /* (nothing since 2026-12-29: the sent-off player leaves the court, and his red card is
+     *  beside his name in the substitutes menu -- drawSubstitutesMenuEntry's) */
 }
 
 int16_t Indoor_BallAlongGoalLine(const Sprite *ball)
@@ -2379,10 +2880,375 @@ void Indoor_GlassReplaySprite(uint16_t sprIdx, int16_t worldX, int16_t worldY)
     (void)sprIdx; (void)worldX; (void)worldY;
 }
 
+/* The net bulges where the ball hits it (the owner, 2026-12-29; PC only). Once the ball is in a
+ * goal, the net is stretched out of the court around where it went in: held at the goal line and
+ * at the posts, so it gives more the further back (the back netting most), round across (a raised
+ * cosine NET_BULGE_REACH px each side), up to NET_BULGE px for a hard shot (the ball's speed as it
+ * went in; a roll in barely moves it); in time pushed out over the first ticks, then it springs
+ * back and settles in a few damped swings (NET_BULGE_TICKS). The crossbar stays where it is: its
+ * rows (the red of its stripes, found in the picture) are left out, the net moves behind it (the
+ * owner, 2026-12-31: "the waterdrop ... without touching the bar", after a pixel mesh, a spike and a
+ * bubble were tried). Drawn after the players, on the finished picture: the match never sees it.
+ * Live, its time is the match's tick from the moment the ball went in (a re-simulated frame draws
+ * what the first did); in a replay, the replay's frames, the ball found among the recorded sprites
+ * (Indoor_ReplaySprite). */
+#define NET_BULGE        9      /* (6 until the owner's "50% stronger", 2026-12-31) */
+#define NET_BULGE_TICKS  80
+#define NET_BULGE_REACH  20     /* px each side of the ball */
+#define NET_BULGE_PUSH   5      /* ticks the ball takes to stretch it */
+#define NET_MESH_COLOUR  1
+static int16_t  s_netGoal = -1, s_netX, s_netIn;      /* (the goal: 0 top, 1 bottom) */
+static uint16_t s_netTick;
+static float    s_netStrength;                        /* 0..1: the shot's speed */
+static float    s_netSide;                            /* 0..1: how near a post the ball came in the net */
+static int16_t  s_netSideDir;                         /* that post: -1 the left, 1 the right */
+static int16_t  s_rBallX = -1000, s_rBallY, s_rPrevX, s_rPrevY;   /* a replay's ball (Indoor_ReplaySprite) */
+static uint16_t s_rTick;
+
+static int16_t s_rBallL, s_rBallT, s_rShadowT, s_rHaveBall, s_rHaveShadow;
+static uint16_t s_rBallImg;
+
+/* A replay's sprite as drawn (top left, world): the ball's and its shadow's -- the frame's ball
+ * is worked out of both in net_bulge (replay_ball): drawn, the ball stands its height above the
+ * floor, the shadow a quarter of it below (ball_physics.c's shadow). */
+void Indoor_ReplaySprite(uint16_t image, int16_t left, int16_t top)
+{
+    if (image >= 1065 && image <= 1068) {       /* (_ballMovingFrameIndices) */
+        s_rBallL = left;
+        s_rBallT = top;
+        s_rBallImg = image;
+        s_rHaveBall = 1;
+    } else if (image == 1069) {                 /* (SPR_BALL_SHADOW) */
+        s_rShadowT = top;
+        s_rHaveShadow = 1;
+    }
+}
+
+/* The replay's ball on the floor this frame, from what was drawn (the until-then ball's top
+ * left + 2 never reached the bottom goal's line: its height). */
+static void replay_ball(void)
+{
+    const SpriteGraphics *gb, *gs;
+    if (!s_rHaveBall)
+        return;
+    gb = ((SpriteGraphics **)_spriteGraphicsPtr)[s_rBallImg];
+    gs = ((SpriteGraphics **)_spriteGraphicsPtr)[1069];
+    if (gb) {
+        const int16_t by = (int16_t)(s_rBallT + gb->centerY);              /* ball.y - z */
+        s_rBallX = (int16_t)(s_rBallL + gb->centerX);
+        s_rBallY = by;
+        if (s_rHaveShadow && gs) {
+            const int16_t sy = (int16_t)(s_rShadowT + gs->centerY - 1);    /* ball.y + z / 4 */
+            const int16_t z = (int16_t)((sy - by) * 4 / 5);
+            if (z > 0)
+                s_rBallY = (int16_t)(by + z);
+        }
+    }
+    s_rHaveBall = s_rHaveShadow = 0;
+}
+
+/* The net's give at `age` ticks: 0..1 out of the court, below 0 springing back past rest. */
+static float net_swing(int16_t age)
+{
+    if (age < NET_BULGE_PUSH)
+        return sinf(1.5707963f * (float)age / NET_BULGE_PUSH);
+    {
+        const float t = (float)(age - NET_BULGE_PUSH);
+        return expf(-t / 18.0f) * cosf(6.2831853f * t / 24.0f);
+    }
+}
+
+/* Whether the palette entry is the crossbar's red (its stripes). */
+static int16_t bar_red(uint8_t c)
+{
+    static uint8_t known[256];                  /* (1 not, 2 red; 0 not asked yet this palette) */
+    static uint16_t asked;
+    uint8_t r, g, b;
+    if (++asked == 0)
+        memset(known, 0, sizeof known);         /* (now and then: a fade changes the palette) */
+    if (!known[c]) {
+        ModApi_PaletteColour(c, &r, &g, &b);
+        known[c] = (uint8_t)(r >= 150 && g < 100 && b < 100 ? 2 : 1);
+    }
+    return (int16_t)(known[c] == 2);
+}
+
+static int16_t bar_red(uint8_t c);
+static int16_t net_colour(uint8_t c);
+
+/* A goal's net as it is drawn: where the goal's picture sits against its goal line depends on the
+ * camera (the bottom goal's bar and mesh can be on the court's side of the line, the owner's
+ * screenshots 2026-12-31), so it is found in the picture -- `bar` the crossbar's row (the most of
+ * its red within the goal), `back` the outermost row from it, out of the court, still the net's
+ * (two in five of the row the net's colours). 0 when it is not on the screen. */
+static int16_t net_rows(int16_t goal, int16_t camX, int16_t camY, int16_t *bar, int16_t *back)
+{
+    const uint8_t *fb = (const uint8_t *)_frontbufferBasePtr;
+    const int16_t out = (int16_t)(goal ? 1 : -1);
+    const int16_t sx0 = (int16_t)(302 - camX), sx1 = (int16_t)(366 - camX), w = (int16_t)(sx1 - sx0 + 1);
+    const int16_t line = (int16_t)((goal ? INDOOR_BOTTOM : INDOOR_TOP) - camY);
+    int16_t best = 0, gap = 0;
+    *bar = *back = -1;
+    if (sx0 < 0 || sx1 >= _screen_width)
+        return 0;
+    /* the bar: its stripes, red and not red in 6 px bands (goal_stripes), nearly the whole width
+     * -- not the most red: the crowd in red below the bottom goal has more of it */
+    for (int16_t k = -80; k <= 80; k++) {
+        const int16_t sy = (int16_t)(line + k);
+        const uint8_t *row;
+        int16_t red = 0;
+        if (sy < 0 || sy >= _screen_height)
+            continue;
+        row = fb + (size_t)sy * FRONTBUFFER_ROW_STRIDE_BYTES;
+        for (int16_t sx = sx0; sx <= sx1; sx++)
+            red = (int16_t)(red + bar_red(row[sx]));
+        if (red < 12)
+            continue;
+        for (int16_t phase = 0; phase < 12; phase++) {
+            int16_t match = 0;
+            for (int16_t sx = sx0; sx <= sx1; sx++)
+                match = (int16_t)(match + (bar_red(row[sx]) == ((((sx - sx0 + phase) / 6) & 1) == 0)));
+            if (match > best) {
+                best = match;
+                *bar = sy;
+            }
+        }
+    }
+    if (best * 10 < w * 9)
+        return 0;
+    for (int16_t j = 1; j <= 60; j++) {
+        const int16_t sy = (int16_t)(*bar + out * j);
+        int16_t n = 0, red = 0;
+        if (sy < 0 || sy >= _screen_height)
+            break;
+        for (int16_t sx = sx0; sx <= sx1; sx++) {
+            const uint8_t c = fb[(size_t)sy * FRONTBUFFER_ROW_STRIDE_BYTES + sx];
+            n = (int16_t)(n + net_colour(c));
+            red = (int16_t)(red + bar_red(c));
+        }
+        if (red >= 6 || j <= 2) {               /* (the bar's rows and rim) */
+            *back = sy;
+            continue;
+        }
+        if (n * 5 >= w * 2) {
+            *back = sy;
+            gap = 0;
+        } else if (++gap >= 2)
+            break;
+    }
+    return (int16_t)(*back >= 0 && *back != *bar);
+}
+
+/* Whether the palette entry is the net's: its strings' colour 1 or a neutral grey (the floor
+ * behind it is beige and brown, never grey). */
+static int16_t net_colour(uint8_t c)
+{
+    static uint8_t known[256];                  /* (1 not, 2 the net's; 0 not asked yet) */
+    static uint16_t asked;
+    uint8_t r, g, b;
+    if (++asked == 0)
+        memset(known, 0, sizeof known);
+    if (!known[c]) {
+        ModApi_PaletteColour(c, &r, &g, &b);
+        known[c] = (uint8_t)(c == NET_MESH_COLOUR || (c && r == g && g == b && r >= 20) ? 2 : 1);
+    }
+    return (int16_t)(known[c] == 2);
+}
+
+static void net_bulge(void)
+{
+    extern uint16_t _currentGameTick;
+    extern Sprite _ballSprite;
+    enum { kMaxRows = 96, kOrigW = 67 };
+    uint8_t own[96];
+    static uint8_t orig[96 * 67];
+    const int16_t replay = (int16_t)ModApi_InReplay();
+    const uint16_t tick = replay ? ++s_rTick : _currentGameTick;
+    int16_t bx, by, inNet, deep;
+    static int16_t beyond;                      /* ticks the ball has been in a goal */
+    if (replay)
+        replay_ball();
+    bx = replay ? s_rBallX : _ballSprite.x.s.i;
+    by = replay ? s_rBallY : _ballSprite.y.s.i;
+    inNet = (int16_t)(bx - 1 >= 302 && bx - 1 <= 366 && (by < INDOOR_TOP || by > INDOOR_BOTTOM));
+    beyond = (int16_t)(inNet ? beyond + 1 : 0);
+    /* the top goal's back netting stands further behind its line in the picture: the net goes
+     * when the ball is there, 12 px in -- or 6 ticks in the goal, a ball that stops short (the
+     * owner, 2026-12-31: "the effect comes too early" there) */
+    deep = (int16_t)(inNet && (by > INDOOR_BOTTOM || by < INDOOR_TOP - 12 || beyond >= 6));
+    int16_t age, camX, camY, line, back, out, y0, y1, n;
+    float amp;
+    uint8_t *fb = (uint8_t *)_frontbufferBasePtr;
+    uint8_t bar[kMaxRows], col[kMaxRows];
+    int16_t keep[kMaxRows];
+    if (deep && !s_netIn && (s_netGoal < 0 || (uint16_t)(tick - s_netTick) >= NET_BULGE_TICKS)) {
+        float v;
+        if (replay) {       /* (no speed recorded: the ball's step since the last frame, ~4.5 px a hard shot's) */
+            const int32_t ddx = bx - s_rPrevX, ddy = by - s_rPrevY;
+            v = sqrtf((float)(ddx * ddx + ddy * ddy)) * 530.0f;
+        } else {
+            v = (float)(_ballSprite.speed < 0 ? -_ballSprite.speed : _ballSprite.speed);
+        }
+        v /= 1800.0f;
+        s_netGoal = (int16_t)(by > 449);
+        s_netX = bx;
+        s_netTick = tick;
+        s_netSide = 0.0f;
+        s_netStrength = v < 0.25f ? 0.25f : v > 1.0f ? 1.0f : v;
+    }
+    s_netIn = deep;
+    s_rPrevX = bx;
+    s_rPrevY = by;
+    if (s_netGoal < 0)
+        return;
+    age = (int16_t)(uint16_t)(tick - s_netTick);
+    if (age < 0 || age >= NET_BULGE_TICKS) {
+        s_netGoal = -1;
+        return;
+    }
+    amp = (float)NET_BULGE * s_netStrength * net_swing(age);
+    if (!s_netGoal)
+        amp *= 3.0f;        /* (the top goal's net is a thin roof in the picture: three times as
+                             *  strong to be seen as much, the owner 2026-12-31) */
+    if (inNet) {    /* (the ball near a post while in the net -- before the back netting or after it:
+                     *  the side net there goes too, the owner 2026-12-31) */
+        const float cl = 1.0f - (float)(bx - 302) / 26.0f, cr = 1.0f - (float)(366 - bx) / 26.0f;
+        const float c = cl > cr ? cl : cr;
+        if (c > s_netSide) {
+            s_netSide = c > 1.0f ? 1.0f : c;
+            s_netSideDir = (int16_t)(cl > cr ? -1 : 1);
+        }
+    }
+    out = (int16_t)(s_netGoal ? 1 : -1);               /* (out of the court: down, or up at the top) */
+    camX = Render_CameraX();
+    camY = Render_CameraY();
+    if (!net_rows(s_netGoal, camX, camY, &line, &back))
+        return;                                         /* (no net in the picture) */
+    /* (from here `line` is the crossbar's row: the net is held there, and gives the most at its back) */
+    /* the rows from the goal line to NET_BULGE past the back, on screen */
+    y0 = (int16_t)(s_netGoal ? line + 1 : back - 3 * NET_BULGE - 1);   /* (room for the top's 3x) */
+    y1 = (int16_t)(s_netGoal ? back + NET_BULGE + 1 : line - 1);
+    if (y0 < 0)
+        y0 = 0;
+    if (y1 >= _screen_height)
+        y1 = (int16_t)(_screen_height - 1);
+    n = (int16_t)(y1 - y0 + 1);
+    if (n < 2 || n > kMaxRows)
+        return;
+    {   /* the crossbar's rows: those with its red, and the one each side of them (its rim) */
+        const int16_t sx0 = (int16_t)(302 - camX), sx1 = (int16_t)(366 - camX);
+        for (int16_t i = 0; i < n; i++) {
+            const uint8_t *row = fb + (size_t)(y0 + i) * FRONTBUFFER_ROW_STRIDE_BYTES;
+            int16_t red = 0;
+            for (int16_t sx = sx0; sx <= sx1; sx++)
+                red = (int16_t)(red + bar_red(row[sx]));
+            bar[i] = (uint8_t)(red >= 6);
+        }
+        for (int16_t i = 0; i < n; i++)
+            col[i] = bar[i];
+        for (int16_t i = 0; i < n; i++)
+            if (col[i]) {
+                if (i > 0) bar[i - 1] = 1;
+                if (i + 1 < n) bar[i + 1] = 1;
+            }
+    }
+    {   /* the rows that move: all but the bar's, in order */
+        int16_t m = 0;
+        for (int16_t i = 0; i < n; i++)
+            if (!bar[i])
+                keep[m++] = i;
+        n = m;
+    }
+    for (int16_t i = 0; i < n && i < kMaxRows; i++)    /* (the rows as they are: x 301..367) */
+        for (int16_t c = 0; c < kOrigW; c++) {
+            const int16_t sx = (int16_t)(301 + c - camX);
+            orig[(size_t)i * kOrigW + c] = sx >= 0 && sx < _screen_width
+                ? fb[(size_t)(y0 + keep[i]) * FRONTBUFFER_ROW_STRIDE_BYTES + sx] : 0;
+        }
+    {   /* the net's own rows: between the bar and its back -- beyond them the floor, or the greyed
+         * fans above the top goal, which are never moved (the owner, 2026-12-31) */
+        const int16_t lo = line < back ? line : back, hi = line < back ? back : line;
+        for (int16_t i = 0; i < n; i++)
+            own[i] = (uint8_t)(y0 + keep[i] >= lo && y0 + keep[i] <= hi);
+    }
+    for (int16_t x = 302; x <= 366; x++) {
+        const int16_t dx = (int16_t)(x > s_netX ? x - s_netX : s_netX - x);
+        const int16_t sx = (int16_t)(x - camX);
+        const float depthAll = (float)(back > line ? back - line : line - back);
+        float across;
+        if (dx >= NET_BULGE_REACH || sx < 0 || sx >= _screen_width || depthAll < 1.0f)
+            continue;
+        /* round across, and nothing at the posts (the net is tied to them) */
+        across = 0.5f + 0.5f * cosf(3.1415927f * (float)dx / NET_BULGE_REACH);
+        {   /* tied to the posts, but not so hard a ball near one leaves it still */
+            const float tie = 2.0f * sinf(3.1415927f * (float)(x - 301) / 66.0f);
+            across *= tie > 1.0f ? 1.0f : tie;
+        }
+        if (across * (amp < 0 ? -amp : amp) < 0.5f)
+            continue;
+        for (int16_t i = 0; i < n; i++)
+            col[i] = fb[(size_t)(y0 + keep[i]) * FRONTBUFFER_ROW_STRIDE_BYTES + sx];
+        /* the net's pixels off first: the floor where they were -- the pixel beside it in the
+         * picture as it was (left / right, read before this column was touched), else it stays
+         * (net beside net: the mesh moves over itself). Only the net moves, never the floor (the
+         * owner, 2026-12-31: the ground below the bottom net shook with it) */
+        for (int16_t i = 0; i < n; i++) {
+            const int16_t sy = (int16_t)(y0 + keep[i]);
+            const uint8_t *row = orig + (size_t)keep[i] * kOrigW;
+            const int16_t c = (int16_t)(x - 302 + 1);        /* (this column in orig[]) */
+            float f = (float)(sy > line ? sy - line : line - sy) / depthAll;
+            if (!own[i] || !net_colour(col[i]) || !lrintf(amp * across * (f > 1.0f ? 1.0f : f)))
+                continue;
+            if (!net_colour(row[c + 1]))
+                fb[(size_t)sy * FRONTBUFFER_ROW_STRIDE_BYTES + sx] = row[c + 1];
+            else if (!net_colour(row[c - 1]))
+                fb[(size_t)sy * FRONTBUFFER_ROW_STRIDE_BYTES + sx] = row[c - 1];
+        }
+        for (int16_t i = 0; i < n; i++) {
+            /* this row's give: none at the goal line, all of it from the back netting out; the
+             * rows taken from are the moving ones only, so the bar is never pulled along */
+            const int16_t sy = (int16_t)(y0 + keep[i]);
+            float f = (float)(sy > line ? sy - line : line - sy) / depthAll;
+            int16_t d, from;
+            if (f > 1.0f)
+                f = 1.0f;
+            d = (int16_t)lrintf(amp * across * f);
+            if (!d)
+                continue;
+            from = (int16_t)(s_netGoal ? i - d : i + d);
+            if (from < 0 || from >= n || !own[from] || !net_colour(col[from]))
+                continue;                   /* (only the net's pixels are moved, from its own rows) */
+            fb[(size_t)sy * FRONTBUFFER_ROW_STRIDE_BYTES + sx] = col[from];
+        }
+    }
+    {   /* into a corner: the side net beside that post pops out too, the nearer the post the more
+         * (the owner, 2026-12-31) -- a few px of mesh outside the post, the most at the back */
+        const float c = s_netSide;
+        const int16_t side = s_netSideDir;                           /* (left post, or the right) */
+        const int16_t px = (int16_t)((side < 0 ? 299 : 373) - camX);  /* (just outside the post as drawn: 300-301, 371-372) */
+        const uint8_t grey = (uint8_t)NET_MESH_COLOUR;               /* (the strings' light colour: seen) */
+        const float depthAll = (float)(back > line ? back - line : line - back);
+        if (c > 0.0f && amp > 0.0f && depthAll >= 1.0f)
+            for (int16_t sy = (int16_t)(back < line ? back : line); sy <= (back < line ? line : back); sy++) {
+                const float f = (float)(sy > line ? sy - line : line - sy) / depthAll;
+                const int16_t w = (int16_t)lrintf(amp * c * 1.0f * f);
+                if (sy < 0 || sy >= _screen_height)
+                    continue;
+                for (int16_t k = 0; k < w; k++) {
+                    const int16_t sx = (int16_t)(px + side * k);
+                    if (sx < 0 || sx >= _screen_width || (k + 1 < w && ((sx + sy) & 1)))
+                        continue;           /* (its edge whole, the mesh's checker inside) */
+                    fb[(size_t)sy * FRONTBUFFER_ROW_STRIDE_BYTES + sx] = grey;
+                }
+            }
+    }
+}
+
 void Indoor_DrawGlassFront(void)
 {
     if (!_gIndoor)
         return;
+    net_bulge();
     glass_table();
     glass_band(INDOOR_GLASS_X0, (int16_t)(INDOOR_BOTTOM - INDOOR_GLASS_HEIGHT), INDOOR_GLASS_X1, INDOOR_BOTTOM,
                (int16_t)(INDOOR_BOTTOM - INDOOR_GLASS_HOLE_H_BOTTOM), INDOOR_BOTTOM, INDOOR_BOTTOM);

@@ -401,13 +401,13 @@ static const SimField k_scorerFields[] = {
 /* INDOOR: the indoor match's own state (include/indoor.h); all zero outdoors. */
 #define PEN(i) PTR(IndoorSimState, penalties[i].player, SIM_PTR_SPRITE), \
                PTR(IndoorSimState, penalties[i].team, SIM_PTR_TEAM_INFO), \
-               W16(IndoorSimState, penalties[i].backAt, 1)
+               W16(IndoorSimState, penalties[i].backAt, 2)     /* backAt, freed */
 static const SimField k_indoorSimFields[] = {
-    PEN(0), PEN(1), PEN(2), PEN(3),
+    PEN(0), PEN(1), PEN(2), PEN(3), PEN(4), PEN(5), PEN(6), PEN(7), PEN(8), PEN(9),   /* INDOOR_PENALTY_SLOTS */
     PTR(IndoorSimState, keeperReleaser, SIM_PTR_SPRITE),
     PTR(IndoorSimState, keeperTeam, SIM_PTR_TEAM_INFO),
     W16(IndoorSimState, keeperBallY, 6),            /* keeperBallY, markKind .. markZ */
-    W16(IndoorSimState, takers[0][0], 25),          /* takers .. keeperKicks, nominating .. nomHeld */
+    W16(IndoorSimState, takers[0][0], 28),          /* takers .. keeperKicks, nominating .. nomHeld, teamFouls, tenMetre */
 };
 #undef PEN
 #undef W16

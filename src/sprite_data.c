@@ -610,6 +610,31 @@ AnimTable _goalieDiveLandAnimTable = { 5,
         _goalie2DiveLandFacingUpFrames, _goalie2DiveLandFacingDownFrames,
         _goalie2DiveLandFacingDownFrames, _goalie2DiveLandFacingDownFrames,
         _goalie2DiveLandFacingDownFrames, _goalie2DiveLandFacingUpFrames } };
+/* INDOOR: the fouled keeper's frames (the low dive's pictures: going down, then on the ground
+ * twice as long as the dive keeps him there -- the owner, 2027-01-01 -- then up). */
+int16_t _indoorKeeper1DownRightUp[8]   = { -5, 857, -5, 861, -90, 862, 833, -101 };
+int16_t _indoorKeeper1DownLeftUp[8]    = { -5, 869, -5, 865, -90, 864, 833, -101 };
+int16_t _indoorKeeper1DownRightDown[8] = { -5, 871, -5, 875, -90, 876, 836, -101 };
+int16_t _indoorKeeper1DownLeftDown[8]  = { -5, 883, -5, 879, -90, 878, 836, -101 };
+int16_t _indoorKeeper2DownRightUp[8]   = { -5, 973, -5, 977, -90, 978, 949, -101 };
+int16_t _indoorKeeper2DownLeftUp[8]    = { -5, 985, -5, 981, -90, 980, 949, -101 };
+int16_t _indoorKeeper2DownRightDown[8] = { -5, 987, -5, 991, -90, 992, 952, -101 };
+int16_t _indoorKeeper2DownLeftDown[8]  = { -5, 999, -5, 995, -90, 994, 952, -101 };
+/* INDOOR: a keeper brought down outside his box (tackle_foul.c PlayerTackled): the original has no
+ * picture of a fouled keeper, and the tackled table no keeper's (its slots end before his) -- he
+ * goes down to his side as in a low dive and lies there until he gets up (the owner's testers,
+ * 2026-12-30). Keeper slots only, every direction: facing up 7, 0, 1, 2, down 3..6 (as the dive's
+ * landing); to his right 0..3, his left 4..7. */
+AnimTable _indoorKeeperTackledAnimTable = { 5,
+    { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        _indoorKeeper1DownRightUp, _indoorKeeper1DownRightUp,
+        _indoorKeeper1DownRightUp, _indoorKeeper1DownRightDown,
+        _indoorKeeper1DownLeftDown, _indoorKeeper1DownLeftDown,
+        _indoorKeeper1DownLeftDown, _indoorKeeper1DownLeftUp,
+        _indoorKeeper2DownRightUp, _indoorKeeper2DownRightUp,
+        _indoorKeeper2DownRightUp, _indoorKeeper2DownRightDown,
+        _indoorKeeper2DownLeftDown, _indoorKeeper2DownLeftDown,
+        _indoorKeeper2DownLeftDown, _indoorKeeper2DownLeftUp } };
 AnimTable _goalieDeflectBallAnimTable = { 5,
     { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         _goalie1DeflectBallFacingUpFrames, _goalie1DeflectBallFacingUpFrames,

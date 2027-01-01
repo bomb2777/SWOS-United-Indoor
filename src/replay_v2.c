@@ -2880,6 +2880,7 @@ void ReplayV2_DrawFrame(void)
         extern int _menu_draw_x_offset;
         uint16_t image = BE_READ_U16(sp);
         ModHooks_ReplaySprite(image, (int16_t)BE_READ_U16(sp + 2), (int16_t)BE_READ_U16(sp + 4));
+        Indoor_ReplaySprite(image, (int16_t)BE_READ_U16(sp + 2), (int16_t)BE_READ_U16(sp + 4));  /* INDOOR: the net */
         /* Where it lands on screen: the world position through the playback camera, as
          * live drawing does -- moved to where a player's screen had it, when that is
          * the screen being shown. */

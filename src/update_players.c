@@ -341,8 +341,8 @@ not_in_penalty:
         /* Check if this is a "controlled" player (controlled, goalkeeper, or pass target) */
         if (player == team->controlledPlayer)
             goto this_is_controlled_player;
-        if (player->playerOrdinal == 1)
-            goto this_is_controlled_player;
+        if (player->playerOrdinal == 1 && !Indoor_KeeperAsPlayer(player, team))
+            goto this_is_controlled_player;     /* (INDOOR: out of his box he is a player's lot) */
         if (player == team->passToPlayerPtr)
             goto this_is_controlled_player;
         if (player->playerState != PL_NORMAL)
@@ -418,8 +418,9 @@ not_in_penalty:
         if (player->playerState == PL_GOALIE_CLAIMED)
             goto goalie_claimed;
 
-        /* Goalkeeper (ordinal 1) */
-        if (player->playerOrdinal == 1)
+        /* Goalkeeper (ordinal 1) -- INDOOR not out of his box: there a controlled man's or a
+         * receiver's code, as an outfield player's (indoor.h Indoor_KeeperAsPlayer) */
+        if (player->playerOrdinal == 1 && !Indoor_KeeperAsPlayer(player, team))
             goto player_goalkeeper;
 
         /* Actually controlled player */
@@ -468,6 +469,12 @@ not_in_penalty:
             team->ballOutOfPlayOrKeeper = 0;
         }
         player->speed = _kGoalkeeperGameSpeed;
+
+        /* INDOOR: a pass to him is his to take wherever he is -- in the other half the keeper only
+         * ran back to his goal, past the ball (the owner's testers, 2026-12-30) */
+        if (_gIndoor && _gameStatePl == ST_GAME_IN_PROGRESS && player == team->passToPlayerPtr &&
+            team->passingToPlayer)
+            goto receiver_expect_pass_tick;
 
         /* Check which half goalkeeper is in */
         if (player->y.s.i > 449) {
@@ -913,6 +920,7 @@ not_in_penalty:
                 goto cannot_catch_exit;
         }
     attempt_catch_conditions:
+        if (_gIndoor && Indoor_BallInNet(ball)) goto cannot_catch_exit;   /* INDOOR: a goal (goalkeeper.c) */
         if (_ballNextGroundX < 0) goto cannot_catch_exit;
         if (_ballDefensiveZ > _gsBallDefensiveZ) goto cannot_catch_exit;  /* GS_27_22 */
         if (_ballDefensiveZ <= 12) goto cannot_catch_exit;
@@ -2383,17 +2391,25 @@ not_in_penalty:
         player->destY = player->y.s.i;
 
         CONTEST_LOG(ContestLog_TrapBefore());
-        if (player->playerOrdinal == 1)
-            UpdateBallWithControllingGoalkeeper(player);
-        else
-            UpdateControllingPlayer(player);
+        {
+            const int16_t asPlayer = Indoor_KeeperAsPlayer(player, team);   /* (INDOOR: with his feet) */
+            if (player->playerOrdinal == 1 && !asPlayer)
+                UpdateBallWithControllingGoalkeeper(player);
+            else
+                UpdateControllingPlayer(player);
+            if (asPlayer) {             /* (a player's ball: never picked up, as a pass back would be) */
+                team->goalkeeperPlaying = 1;
+                team->goaliePlayingOrOut = 1;
+                team->ballOutOfPlayOrKeeper = 1;
+            }
+        }
         CONTEST_LOG(ContestLog_Trap(team, player));
 
         team->passKickTimer = 0;
         team->passingKickingPlayer = (Sprite *)0;
         team->field_74 = 0;
 
-        if (player->playerOrdinal == 1) {
+        if (player->playerOrdinal == 1 && !team->goalkeeperPlaying) {   /* (INDOOR out of his box: set above) */
             if (team != _lastTeamPlayed || !_playerHadBall) {
                 team->goalkeeperPlaying = 1;
                 team->goaliePlayingOrOut = 1;
@@ -2444,8 +2460,10 @@ not_in_penalty:
                 goto finalize;
         }
 
-        /* Check goalkeeper box constraints */
-        if (_gameStatePl == ST_GAME_IN_PROGRESS && player->playerOrdinal == 1 && !team->goalkeeperPlaying) {
+        /* Check goalkeeper box constraints -- not INDOOR out of his box: a player's, the pass his
+         * to run to (it was called off there: the ball went by him, indoor.h) */
+        if (_gameStatePl == ST_GAME_IN_PROGRESS && player->playerOrdinal == 1 && !team->goalkeeperPlaying &&
+            !Indoor_KeeperAsPlayer(player, team)) {
             int16_t px = player->x.s.i, py = player->y.s.i;
             if (team == &_bottomTeamData) {
                 if (py < 692 || px < 203 || px > 468)
@@ -2826,6 +2844,7 @@ not_in_penalty:
     finalize:
         Indoor_FreeKickSpread(player, team);     /* INDOOR: forwards out wide at a free kick */
         Indoor_FreeKickDefence(player, team);    /* INDOOR: the defenders behind the ball */
+        Indoor_TenMetreSpread(player, team);     /* INDOOR: everyone behind a 10 m kick's ball */
         Indoor_KeeperOptions(player, team);      /* INDOOR: two come back for the keeper's ball */
         /* UpdatePlayerSpeed */
         UpdatePlayerSpeed(player, team);

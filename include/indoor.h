@@ -51,11 +51,14 @@ extern int16_t _gIndoorOnlineNoHalf;
  * online, a rollback that left it behind would desync the two games (docs/INDOOR.md
  * phase 6). Pointers are into the match's sprites and teams (SIM_PTR_SPRITE/TEAM_INFO).
  * Adding a field: add it to sim_state.c's k_indoorSimFields too. */
-#define INDOOR_PENALTY_SLOTS 4
+#define INDOOR_PENALTY_SLOTS 10      /* (both teams' INDOOR_ALLOWED_OFF: 4 until 2027-01-01, and a
+                                      *  5th red had none -- never freed, frozen at the entrance
+                                      *  after half time, the owner's test) */
 typedef struct {
     Sprite          *player;            /* sitting out a time penalty; 0 = slot free */
     TeamGeneralInfo *team;
-    int16_t          backAt;            /* the clock minute he comes back on */
+    int16_t          backAt;            /* the clock minute his place may be filled again */
+    int16_t          freed;             /* 1: it may (backAt reached, or his team conceded) */
 } IndoorPenalty;
 typedef struct {
     IndoorPenalty    penalties[INDOOR_PENALTY_SLOTS];
@@ -76,6 +79,9 @@ typedef struct {
      * before (a press is a change: fire, the stick's direction held). */
     int16_t          nominating;
     int16_t          nomCount[2], nomCursor[2], nomFire[2], nomDir[2], nomHeld[2];
+    /* Team fouls (Indoor_TeamFoul): each team's in this half (by team number - 1), and 1 while
+     * the penalty being set up is the 10 m kick of a 6th foul or later. */
+    int16_t          teamFouls[2], tenMetre;
 } IndoorSimState;
 extern IndoorSimState g_indoorSim;
 
@@ -165,12 +171,37 @@ void Indoor_FreeKickSpread(Sprite *player, const TeamGeneralInfo *team);
  * band just behind that line, the furthest forward nearest it (the owner, 2026-12-01: "as at the
  * kick-off, in their own half, ordered as their tactic says"). Not the keeper. */
 void Indoor_FreeKickDefence(Sprite *player, const TeamGeneralInfo *team);
+
+/* ---- Team fouls, as futsal's -----------------------------------------------------------
+ * Each foul a team commits (TestFoulForPenaltyAndFreeKick) is counted, per half: back to 0 at
+ * half time (Indoor_FoulsHalfTime), on into extra time. From the 6th in a half every foul gives
+ * the other team a direct kick from the 10 m mark (INDOOR_TEN_METRE), or from where it was if
+ * that is nearer the goal -- a penalty's shot, no wall: the keeper in his goal, everyone else
+ * at least 5 m behind the ball (Indoor_TenMetreSpread, UpdatePlayers' finalize). In the box a
+ * foul is a penalty, as ever. Indoor_TeamFoul counts `offender`'s foul: 1 when it is a 10 m
+ * kick. The counters are drawn beside the score (Indoor_FoulsDrawn), red from the 5th. */
+#define INDOOR_TEN_METRE 118        /* the second penalty mark: 10 m (the 6 m spot is 71) */
+int16_t Indoor_TeamFoul(const TeamGeneralInfo *offender);
+/* The same match again (the friendly's REPLAY): what the last one left in the indoor state
+ * cleared, as a new match's Indoor_BeginMatch does (game_loop.c). */
+void    Indoor_MatchAgain(void);
+void    Indoor_FoulsHalfTime(void);
+void    Indoor_TenMetreSpread(Sprite *player, const TeamGeneralInfo *team);
 /* The keeper holds the ball (ST_KEEPER_HOLDS_BALL): after a moment ordinals 2 and 3 of his
  * team come back to the sides of their own penalty area, just outside it, for a short ball
  * out of his hands (a tester, 2026-11-24). SWOS sends nobody towards a keeper's ball: its
  * team-mate who comes for a free kick is the pass target, and there is none while the keeper
  * holds it (ballInPlay 0). UpdatePlayers' finalize, as Indoor_FreeKickSpread. */
 void Indoor_KeeperOptions(Sprite *player, const TeamGeneralInfo *team);
+/* Whether a keeper stands in a penalty area (either: the one at his end). Indoors a keeper is
+ * protected from tackles only there -- out of it he is tackled as any player, a foul and its
+ * card too (tackle_foul.c PlayerTacklingTestFoul; the owner, 2026-12-29). */
+int16_t Indoor_KeeperInBox(const Sprite *keeper);
+/* Whether the keeper plays as an outfield player now: indoors, the ball in play, on his feet and
+ * out of his own box -- a pass his to run to and take with his feet, his speed a player's; in his
+ * box he is the keeper again (update_players.c, ball_possession.c; the owner 2027-01-01: a ball
+ * passed to him out there went by him, a curled one he never ran to). */
+int16_t Indoor_KeeperAsPlayer(const Sprite *keeper, const TeamGeneralInfo *team);
 /* The kick-off's places (gs 0, _topStartingPositions / _bottomStartingPositions, in the
  * table's own units, before UpdatePlayers mirrors and maps them; a tester, 2026-11-24:
  * "one player at the spot, the kick-off backwards must be possible, the other team further
@@ -459,6 +490,19 @@ int16_t Indoor_BallAtWall(Sprite *ball, int32_t savedX, int32_t savedY);
  * behind it (the owner, 2026-12-22: a shot or header along the line rattled off both). The
  * side netting stays. UpdateBall's goal code, in the hall only. */
 int16_t Indoor_BallAlongGoalLine(const Sprite *ball);
+/* Whether the ball was beside a goal, outside its net, at `savedX` (its x the frame before, 16.16):
+ * left of the near post's outer side (x - 1 < 296) or right of the far one's (> 372). Behind the
+ * goal line that is glass: a ball coming from there is no ball against the side net (UpdateBall's
+ * goal box, which cut its speed to a quarter and turned it, frame after frame -- it hung there,
+ * the owner, 2026-12-29), and the glass sends it back (Indoor_BallAtWall). */
+int16_t Indoor_OutsideNet(int32_t savedX);
+/* Whether the ball is in a goal: behind a goal line, between the posts. */
+int16_t Indoor_BallInNet(const Sprite *ball);
+/* (PC) A replay's sprite as it is drawn: the ball's tells the net where it went in (indoor.c). */
+void    Indoor_ReplaySprite(uint16_t image, int16_t left, int16_t top);
+/* The 10 m kick's kicker for the kicking team: the centre forward from the 10 m mark, the winger
+ * of that side beside the box -- one man the whole break; NULL no 10 m kick (indoor.c). */
+Sprite *Indoor_TenMetreTaker(const TeamGeneralInfo *team);
 
 /* For a test (SDL; SWOS_INDOOR_TEST_BALL=frame,x,y,z,destX,destY,speed,deltaZ, deltaZ in 1/65536):
  * at the match's `frame`th frame of play, the ball is put there and sent off, and
@@ -502,13 +546,26 @@ void Indoor_KeeperReleased(Sprite *player, TeamGeneralInfo *team);
 #define INDOOR_KEEPER_PASSES()  (_gIndoor && _gameState == ST_KEEPER_HOLDS_BALL)
 void Indoor_KeeperRuleCheck(const Sprite *ball);
 
-/* ---- The time penalty (phase 5.1) --------------------------------------------------
- * Indoors a red card -- straight or a second yellow -- sends the player to his team's
- * dugout for INDOOR_PENALTY_MINUTES of the indoor clock, a small red card over him; his side plays one short meanwhile,
- * then he comes back on, booked. SendPlayerAway calls Indoor_TimePenalty; the return is
- * Indoor_ParkPlayers' (every frame). SWOS_INDOOR_TEST_RED=1 makes every card a red, to
- * see it in a computer match (Indoor_TestRed, tackle_foul.c). */
-#define INDOOR_PENALTY_MINUTES 5
+/* ---- The red card, as futsal's (since 2026-12-29; a time penalty until then) -----------
+ * Indoors a red card -- straight or a second yellow -- sends the player off for good: to his
+ * team's dugout, a small red card over him, never to play again in the match, and his red stays
+ * (a cup's second leg, a competition: banned as outdoors). His team plays one short until
+ * INDOOR_PENALTY_MINUTES of the indoor clock have gone or it concedes a goal (Indoor_GoalScored);
+ * then his place is filled at once: the bench's next player of his position's group (keeper,
+ * defence, midfield, attack -- the owner, 2026-12-30) comes on by the bench (indoor.c red_fill),
+ * and he is marked never to be brought on. With nobody of the group there, the next who can play;
+ * with nobody at all, the substitutes menu still offers the place (Indoor_RedReplaceable).
+ * Until 2026-12-29 he came back on himself after 5 minutes -- the owner: it "had almost no
+ * effect". SendPlayerAway calls Indoor_TimePenalty; the freeing is Indoor_ParkPlayers' (every
+ * frame). SWOS_INDOOR_TEST_RED=1 makes every card a red, to see it in a computer match
+ * (Indoor_TestRed, tackle_foul.c). */
+#define INDOOR_PENALTY_MINUTES 10
+/* Red cards and injuries a team may have in a match, together (SWOS's _teamNNumAllowedInjuries: a
+ * friendly's 4 outdoors, where a team must keep seven men); indoors a red's place is filled again. */
+#define INDOOR_ALLOWED_OFF 5
+void    Indoor_GoalScored(int16_t scoringTeamNumber);
+int16_t Indoor_RedReplaceable(const Sprite *player);
+void    Indoor_RedReplaced(const Sprite *player);
 void    Indoor_TimePenalty(Sprite *player, TeamGeneralInfo *team);
 /* Every frame (DrawBenchAndSubsMenu, after the sprites): the small red card over each
  * player sitting out, by his team's dugout. Nothing outdoors. */
