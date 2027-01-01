@@ -2861,6 +2861,7 @@ void Indoor_GlassCrowdTiles(uint8_t *tiles)
 #endif
 
 #ifdef SWOS_SDL_BUILD
+#include <math.h>               /* sinf, cosf, expf, sqrtf, lrintf, powf: the moving net (PC) */
 /* The top wall, before the sprites: it stands behind the players (they are in front of
  * it, on the court), so it greys only what is behind it -- the floor and the three
  * nearest rows of fans, from them down to the goal line; its rim along its top. */
